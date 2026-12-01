@@ -1193,7 +1193,8 @@ export class LessonRepository
 
   async markGIAESubmittedExplicit(
     id: EntityId,
-    expectedUpdatedAt: string
+    expectedUpdatedAt: string,
+    batchTimestamp?: string
   ) {
     await this.initialize()
 
@@ -1251,7 +1252,7 @@ export class LessonRepository
         }
 
         const timestamp =
-          new Date().toISOString()
+          batchTimestamp ?? new Date().toISOString()
 
         const submitted: Lesson = {
           ...lesson,

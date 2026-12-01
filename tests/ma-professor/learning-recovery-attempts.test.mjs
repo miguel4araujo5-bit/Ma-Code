@@ -385,7 +385,7 @@ test('legacy unsuccessful attempts and exam referral remain readable without cha
 test('synchronization keeps active recoveries per unit and checks for absences recorded after completion', () => {
   assert.match(repositorySource, /getActiveRecovery\(moduleId, studentId\)/)
   assert.match(repositorySource, /listRecoverableAbsences\(module\.teachingAssignmentId, studentId, moduleId\)/)
-  assert.match(repositorySource, /row\.updatedAt > \(latestCompleted\.completedAt/)
+  assert.match(repositorySource, /row\.absenceRecordedAt > completedAt/)
   assert.doesNotMatch(repositorySource, /if \(assignmentHistory\.length > 0\)/)
 })
 

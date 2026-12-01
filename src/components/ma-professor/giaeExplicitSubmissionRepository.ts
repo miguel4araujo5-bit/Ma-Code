@@ -12,66 +12,11 @@ import type {
   Lesson
 } from './types'
 
-import {
-  assertLessonNotTaughtInFuture
-} from './lessons/lessonTemporalSafety'
+import { attendanceRepository } from './attendance/attendanceRepository'
 
 export interface GIAEExplicitSubmissionInput {
   lessonId: EntityId
   expectedUpdatedAt: string
-}
-
-function now() {
-  return new Date().toISOString()
-}
-
-function assertExpectedVersion(
-  lesson: Lesson,
-  expectedUpdatedAt: string
-) {
-  if (
-    !expectedUpdatedAt ||
-    lesson.updatedAt !==
-      expectedUpdatedAt
-  ) {
-    throw new Error(
-      'Esta aula foi alterada desde a cópia para o GIAE. Copie novamente o sumário antes de o marcar como submetido.'
-    )
-  }
-}
-
-function assertCanSubmit(
-  lesson: Lesson
-) {
-  assertLessonNotTaughtInFuture(
-    lesson.date,
-    lesson.status
-  )
-
-  if (
-    lesson.status !==
-      'taught' ||
-    !lesson.summary.trim()
-  ) {
-    throw new Error(
-      'Apenas aulas registadas com sumário podem ser marcadas como submetidas no programa oficial.'
-    )
-  }
-}
-
-function buildSubmittedLesson(
-  lesson: Lesson,
-  timestamp: string
-): Lesson {
-  return {
-    ...lesson,
-    giaeStatus:
-      'submitted',
-    giaeSubmittedAt:
-      timestamp,
-    updatedAt:
-      timestamp
-  }
 }
 
 export class GIAEExplicitSubmissionRepository {
@@ -82,12 +27,8 @@ export class GIAEExplicitSubmissionRepository {
   async markSubmitted(
     input: GIAEExplicitSubmissionInput
   ) {
-    await this.initialize()
-
-    return lessonRepository.markGIAESubmittedExplicit(
-      input.lessonId,
-      input.expectedUpdatedAt
-    )
+    const [submitted] = await this.markManySubmitted([input])
+    return submitted
   }
 
   async markPending(
@@ -137,61 +78,20 @@ export class GIAEExplicitSubmissionRepository {
 
     return maProfessorDb.transaction(
       'rw',
-      maProfessorDb.lessons,
+      maProfessorDb.tables,
       async () => {
-        const lessons =
-          await maProfessorDb
-            .lessons
-            .bulkGet(
-              inputs.map(
-                input =>
-                  input.lessonId
-              )
-            )
-
-        const validated =
-          lessons.map(
-            (
-              lesson,
-              index
-            ) => {
-              if (!lesson) {
-                throw new Error(
-                  `A aula ${index + 1} já não existe.`
-                )
-              }
-
-              assertExpectedVersion(
-                lesson,
-                inputs[index]
-                  .expectedUpdatedAt
-              )
-              assertCanSubmit(
-                lesson
-              )
-
-              return lesson
-            }
+        const previous = await maProfessorDb.lessons.bulkGet(inputs.map(input => input.lessonId))
+        const timestamp = new Date().toISOString()
+        const updated: Lesson[] = []
+        const newlySubmitted: Lesson[] = []
+        for (const [index, input] of inputs.entries()) {
+          const submitted = await lessonRepository.markGIAESubmittedExplicit(
+            input.lessonId, input.expectedUpdatedAt, timestamp
           )
-
-        const timestamp =
-          now()
-
-        const updated =
-          validated.map(
-            lesson =>
-              buildSubmittedLesson(
-                lesson,
-                timestamp
-              )
-          )
-
-        await maProfessorDb
-          .lessons
-          .bulkPut(
-            updated
-          )
-
+          updated.push(submitted)
+          if (previous[index]?.giaeStatus !== 'submitted') newlySubmitted.push(submitted)
+        }
+        await attendanceRepository.reconcileSubmittedAbsences(newlySubmitted)
         return updated
       }
     )

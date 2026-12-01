@@ -1,3 +1,5 @@
+import { roundProfessionalFinalGrade } from '../assessments/lessonGradeCalculation'
+import { loadFinalGradeRounding } from '../settings/absenceGradeSettingsRepository'
 import { lessonCountsTowardUfcdProgress } from '../lessons/ufcdProgress'
 import {
   ensureDefaultMAProfessorSettings,
@@ -8,6 +10,7 @@ import type {
   EntityId,
   LearningRecovery,
   LearningRecoveryOrigin,
+  Lesson,
   StudentAbsenceSummary
 } from '../types'
 
@@ -129,7 +132,7 @@ export class AttendanceRepository
     const lessonById = new Map(lessons.filter(lesson => (!moduleId || lesson.moduleId === moduleId) && lessonCountsTowardUfcdProgress(lesson)).map(lesson => [lesson.id, lesson]))
     return records.filter(record => record.status === 'absent' && lessonById.has(record.lessonId)).map(record => {
       const lesson = lessonById.get(record.lessonId)!
-      return { attendanceId: record.id, lessonId: lesson.id, date: lesson.date, startTime: lesson.startTime, periods: lesson.periodCount, updatedAt: record.updatedAt }
+      return { attendanceId: record.id, lessonId: lesson.id, date: lesson.date, startTime: lesson.startTime, periods: lesson.periodCount, updatedAt: record.updatedAt, absenceRecordedAt: record.absenceRecordedAt ?? record.updatedAt }
     }).sort((a, b) => a.date.localeCompare(b.date) || a.startTime.localeCompare(b.startTime))
   }
 
@@ -390,6 +393,12 @@ export class AttendanceRepository
   ) {
     await this.initialize()
 
+    return maProfessorDb.transaction('rw', maProfessorDb.tables, async () =>
+      this.reconcileStudentRecovery(moduleId, studentId)
+    )
+  }
+
+  private async reconcileStudentRecovery(moduleId: EntityId, studentId: EntityId) {
     const summary =
       await this.getStudentModuleAbsenceSummary(
         moduleId,
@@ -423,10 +432,15 @@ export class AttendanceRepository
     if (activeRecovery) return activeRecovery
 
     const moduleHistory = await listRecoveryHistory(moduleId, studentId)
-    const latestCompleted = moduleHistory.filter(row => row.status === 'completed').sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0]
+    const latestCompleted = sortLearningRecoveryAttempts(moduleHistory.filter(row => row.status === 'completed')).pop()
     if (latestCompleted) {
       const absences = await this.listRecoverableAbsences(module.teachingAssignmentId, studentId, moduleId)
-      if (!absences.some(row => row.updatedAt > (latestCompleted.completedAt ?? latestCompleted.updatedAt))) return latestCompleted
+      const remainingIds = latestCompleted.remainingAbsenceIdsAtCompletion
+      const completedAt = latestCompleted.completedAt ?? latestCompleted.updatedAt
+      const hasNewAbsence = absences.some(row =>
+        row.absenceRecordedAt > completedAt || (remainingIds && !remainingIds.includes(row.attendanceId))
+      )
+      if (!hasNewAbsence) return latestCompleted
     }
 
     return this.createLearningRecoveryWithOrigin(
@@ -445,55 +459,43 @@ export class AttendanceRepository
     )
   }
 
+  async reconcileSubmittedAbsences(lessons: Lesson[]) {
+    const moduleByLesson = new Map(lessons.filter(lesson => lessonCountsTowardUfcdProgress(lesson))
+      .map(lesson => [lesson.id, lesson.moduleId]))
+    if (!moduleByLesson.size) return
+
+    const records = await maProfessorDb.lessonAttendance.where('lessonId').anyOf([...moduleByLesson.keys()]).toArray()
+    const modulesByStudent = new Map<EntityId, Set<EntityId>>()
+    for (const record of records) {
+      if (record.status !== 'absent') continue
+      const modules = modulesByStudent.get(record.studentId) ?? new Set<EntityId>()
+      modules.add(moduleByLesson.get(record.lessonId)!)
+      modulesByStudent.set(record.studentId, modules)
+    }
+    const students = await maProfessorDb.students.bulkGet([...modulesByStudent.keys()])
+    for (const student of students) {
+      if (!student?.active) continue
+      for (const moduleId of modulesByStudent.get(student.id)!) {
+        await this.ensureLearningRecovery(moduleId, student.id)
+      }
+    }
+  }
+
   override async synchronizeRecoveriesForModule(
     moduleId: EntityId
   ) {
     await this.initialize()
 
-    const module =
-      await maProfessorDb
-        .modules
-        .get(
-          moduleId
-        )
-
-    if (!module) {
-      return []
-    }
-
-    const recoveryRowsBefore =
-      await maProfessorDb
-        .learningRecoveries
-        .where(
-          'teachingAssignmentId'
-        )
-        .equals(
-          module.teachingAssignmentId
-        )
-        .toArray()
-
-    const recoveryIdsBefore =
-      new Set(
-        recoveryRowsBefore.map(
-          recovery =>
-            recovery.id
-        )
+    return maProfessorDb.transaction('rw', maProfessorDb.tables, async () => {
+      if (!await maProfessorDb.modules.get(moduleId)) return []
+      const previousIds = new Set(await maProfessorDb.learningRecoveries
+        .where('moduleId').equals(moduleId).primaryKeys())
+      const synchronized = await super.synchronizeRecoveriesForModule(moduleId)
+      const created = synchronized.filter(recovery =>
+        recovery.status !== 'completed' && !previousIds.has(recovery.id)
       )
-
-    const created =
-      (
-        await super.synchronizeRecoveriesForModule(
-          moduleId
-        )
-      ).filter(
-        recovery =>
-          recovery.status !== 'completed' &&
-          !recoveryIdsBefore.has(
-            recovery.id
-          )
-      )
-
-    return created
+      return created
+    })
   }
 
   async synchronizeRecoveriesForActiveAcademicYear() {
@@ -655,6 +657,7 @@ export class AttendanceRepository
           throw new Error('Para corrigir faltas, abra a aula correspondente. A recuperação concluída mantém o seu registo.')
         }
         const completing = latest.status !== 'completed' && changes.status === 'completed'
+        let remainingAbsenceIds = latest.remainingAbsenceIdsAtCompletion
         let removedAbsences = latest.removedAbsences
         if (completing) {
           const ids = [...new Set(changes.selectedAbsenceIds ?? latest.selectedAbsenceIds ?? [])]
@@ -662,6 +665,7 @@ export class AttendanceRepository
           if (!ids.length && !(latest.origin === 'manual' && available.length === 0)) throw new Error('Selecione as faltas que pretende remover antes de concluir a recuperação.')
           const selected = ids.map(id => available.find(row => row.attendanceId === id))
           if (selected.some(row => !row)) throw new Error('Uma das faltas selecionadas foi alterada entretanto. Atualize a lista antes de concluir.')
+          remainingAbsenceIds = available.filter(row => !ids.includes(row.attendanceId)).map(row => row.attendanceId)
           removedAbsences = selected.map(row => ({ attendanceId: row!.attendanceId, lessonId: row!.lessonId, date: row!.date, periods: row!.periods }))
         }
         const updated =
@@ -675,6 +679,7 @@ export class AttendanceRepository
         const touched:
           LearningRecoveryAttemptRecord = {
           ...updated,
+          ...(remainingAbsenceIds && { remainingAbsenceIdsAtCompletion: remainingAbsenceIds }),
           removedAbsences,
           outcome:
             updated.status === 'completed'
@@ -685,6 +690,19 @@ export class AttendanceRepository
           teacherTouchedAt:
             updated.teacherTouchedAt ??
             updated.updatedAt
+        }
+
+        if (touched.status === 'completed' && touched.recoveryGrade != null &&
+            (completing || changes.recoveryGrade !== undefined) &&
+            (latest.confirmedRecoveryFinalGrade === undefined || touched.recoveryGrade !== latest.recoveryGrade)) {
+          delete touched.confirmedRecoveryFinalGrade
+          if (!Number.isInteger(touched.recoveryGrade)) {
+            const assignment = await maProfessorDb.teachingAssignments.get(touched.teachingAssignmentId)
+            const group = assignment && await maProfessorDb.groups.get(assignment.groupId)
+            if (group && group.educationType !== 'regular') {
+              touched.confirmedRecoveryFinalGrade = roundProfessionalFinalGrade(touched.recoveryGrade, await loadFinalGradeRounding())
+            }
+          }
         }
 
         if (completing) {
