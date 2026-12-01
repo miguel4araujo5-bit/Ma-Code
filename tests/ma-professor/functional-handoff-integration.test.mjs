@@ -26,18 +26,23 @@ export * from './src/components/ma-professor/lessons/lessonRepository'
 export * from './src/components/ma-professor/calendar/extraLessonRepository'
 export * from './src/components/ma-professor/attendance/attendanceRepository'
 export * from './src/components/ma-professor/attendance/attendancePeriodMetrics'
+export * from './src/components/ma-professor/giaeExplicitSubmissionRepository'
+export { default as DashboardView } from './src/components/ma-professor/dashboard/DashboardViewBase'
+export { dashboardRepository } from './src/components/ma-professor/dashboard/dashboardRepository'
 export * from './src/components/ma-professor/attendance/attendanceWorkspaceRepository'
 export { default as AttendanceView } from './src/components/ma-professor/attendance/AttendanceWorkspaceView'
 export * from './src/components/ma-professor/daily/dailyWorkspaceRepository'
 export * from './src/components/ma-professor/assessments/assessmentWorkspaceRepository'
 export * from './src/components/ma-professor/assessments/ufcdCfpModel'
+export * from './src/components/ma-professor/assessments/giaeGradeCsvModel'
+export { saveFinalGradeRounding } from './src/components/ma-professor/settings/absenceGradeSettingsRepository'
 export * from './src/components/ma-professor/assessments/ufcdFinalGradeExcelExport'
 export * from './src/components/ma-professor/assessments/ufcdCfpPdfExport'
 export * from './src/components/ma-professor/groups/groupsWorkspaceRepository'
 export * from './src/components/ma-professor/repository'
 export * from './src/components/ma-professor/settings/backupRepository'
 export * from './src/components/ma-professor/daily/dailyDraftStorage'
-`, resolveDir: process.cwd(), loader: 'ts' }, bundle:true, jsx:'automatic', platform:'node', format:'esm', packages:'external', outfile:bundled })
+`, resolveDir: process.cwd(), loader: 'ts' }, bundle:true, loader:{'.wasm':'dataurl'}, jsx:'automatic', platform:'node', format:'esm', packages:'external', outfile:bundled })
 const api = await import(pathToFileURL(bundled).href)
 const db=api.maProfessorDb
 const stamp='2026-09-01T08:00:00.000Z'
@@ -186,6 +191,140 @@ test('exactly ten percent creates independent automatic recoveries per unit, inc
  const existing=await api.attendanceRepository.ensureLearningRecovery('b','one')
  assert.equal(existing.id,created.find(row=>row.moduleId==='b').id)
  assert.deepEqual(await db.learningRecoveries.toArray(),before)
+})
+
+test('confirming the sixth absent period in the GIAE immediately creates the recovery and updates assessment', async () => {
+  await db.modules.put(module('b', 1, 60))
+  await db.lessons.bulkPut([
+    lesson('first-five', {periodCount: 5}),
+    lesson('sixth', {giaeStatus: 'pending', giaeSubmittedAt: null})
+  ])
+  await db.lessonAttendance.put(absence('f1', 'first-five'))
+  await api.attendanceRepository.setStudentAttendance('sixth', {studentId: 'one', status: 'absent'})
+  assert.equal(await db.learningRecoveries.count(), 0)
+  const submitted = await api.giaeExplicitSubmissionRepository.markSubmitted({lessonId: 'sixth', expectedUpdatedAt: stamp})
+  const [recovery] = await db.learningRecoveries.toArray()
+  assert.equal(recovery?.absencePercentAtTrigger, 10)
+  const snapshot = await api.assessmentWorkspaceRepository.getWorkspace('y', {teachingAssignmentId: 'a', moduleId: 'b'})
+  assert.equal(snapshot.studentRows.find(row => row.student.id === 'one').recoveryPending, true)
+  await api.giaeExplicitSubmissionRepository.markSubmitted({lessonId: 'sixth', expectedUpdatedAt: submitted.updatedAt})
+  assert.deepEqual(await db.learningRecoveries.toArray(), [recovery])
+})
+
+test('bulk GIAE confirmation accepts the same prepared lessons as individual confirmation and rolls back stale batches', async () => {
+  const pending = {giaeStatus: 'pending', giaeSubmittedAt: null}
+  await db.lessons.bulkPut([
+    lesson('first', {...pending, periodCount: 2}),
+    lesson('future', {...pending, status: 'planned', date: '2027-01-12'}),
+    lesson('excluded', {...pending, countTowardProgress: false, moduleId: 'c', periodCount: 10})
+  ])
+  await db.lessonAttendance.bulkPut([absence('a1', 'first'), absence('a2', 'future'), absence('a3', 'excluded')])
+  const inputs = ['first', 'future', 'excluded'].map(lessonId => ({lessonId, expectedUpdatedAt: stamp}))
+  await assert.rejects(api.giaeExplicitSubmissionRepository.markManySubmitted([inputs[0], {...inputs[1], expectedUpdatedAt: 'stale'}]), /alterada/)
+  assert.equal((await db.lessons.get('first')).giaeStatus, 'pending')
+  assert.equal(await db.learningRecoveries.count(), 0)
+  const updated = await api.giaeExplicitSubmissionRepository.markManySubmitted(inputs)
+  assert.ok(updated.every(row => row.giaeStatus === 'submitted' && row.status === 'taught'))
+  assert.deepEqual((await db.learningRecoveries.toArray()).map(row => [row.moduleId, row.absencePercentAtTrigger]), [['b', 10]])
+})
+
+test('editing the note of a remaining absence after recovery does not trigger a new attempt', async () => {
+  await db.lessons.bulkPut([lesson('selected'), lesson('remaining', {periodCount: 3})])
+  await db.lessonAttendance.bulkPut([absence('selected-f', 'selected'), absence('remaining-f', 'remaining')])
+  const recovery = await api.attendanceRepository.ensureLearningRecovery('b', 'one')
+  const completed = await api.attendanceRepository.updateLearningRecovery(recovery.id, {
+    status: 'completed', recoveryDate: '2026-10-02', recoveryGrade: 15, selectedAbsenceIds: ['selected-f']
+  })
+  const mark = (status, note = '') => api.attendanceRepository.setStudentAttendance('remaining', {studentId: 'one', status, note})
+  await mark('absent')
+  await mark('absent', 'Observação corrigida')
+  assert.equal((await db.lessonAttendance.get('remaining-f')).note, 'Observação corrigida')
+  assert.deepEqual(await db.learningRecoveries.toArray(), [completed])
+  const backup = JSON.parse(JSON.stringify(await api.createMAProfessorBackup()))
+  assert.equal(api.validateMAProfessorBackup(backup).valid, true)
+  await api.restoreMAProfessorBackup(backup)
+  assert.deepEqual((await db.learningRecoveries.get(completed.id)).remainingAbsenceIdsAtCompletion, ['remaining-f'])
+  assert.equal((await db.lessonAttendance.get('remaining-f')).absenceRecordedAt, stamp)
+  assert.deepEqual(await api.attendanceRepository.synchronizeRecoveriesForModule('b'), [])
+  await mark('present')
+  await mark('absent')
+  assert.equal(await db.learningRecoveries.count(), 2)
+})
+
+test('an absence saved before completion first counts when its lesson is submitted', async () => {
+  await db.lessons.bulkPut([lesson('first', {periodCount: 3}), lesson('later', {
+    periodCount: 3, giaeStatus: 'pending', giaeSubmittedAt: null
+  })])
+  await db.lessonAttendance.bulkPut([absence('a1', 'first'), absence('a2', 'later')])
+  const recovery = await api.attendanceRepository.ensureLearningRecovery('b', 'one')
+  await api.attendanceRepository.updateLearningRecovery(recovery.id, {
+    status: 'completed', recoveryDate: '2026-10-02', recoveryGrade: 12, selectedAbsenceIds: ['a1']
+  })
+  await api.giaeExplicitSubmissionRepository.markSubmitted({lessonId: 'later', expectedUpdatedAt: stamp})
+  assert.equal(await db.learningRecoveries.count(), 2)
+  assert.equal((await db.learningRecoveries.get(recovery.id)).status, 'completed')
+})
+
+test('editing an earlier completed attempt keeps the grade of the latest attempt', async () => {
+  const complete = grade => api.attendanceRepository.createLearningRecovery({
+    ...recoveryInput, status: 'completed', recoveryDate: '2026-10-02', recoveryGrade: grade
+  })
+  const first = await complete(11)
+  const last = await complete(16)
+  await api.attendanceRepository.updateLearningRecovery(first.id, {contents: 'Correção de texto'})
+  const result = await api.assessmentWorkspaceRepository.getWorkspace('y', {teachingAssignmentId: 'a', moduleId: 'b'})
+  assert.equal(result.studentRows.find(row => row.student.id === 'one').gradeSummary.confirmedFinalGrade, 16)
+  assert.equal((await db.learningRecoveries.get(last.id)).recoveryGrade, 16)
+})
+
+test('professional recovery retains the decimal mark and confirms an integer for the GIAE CSV', async () => {
+  await db.students.update('one', {processNumber: '00123'})
+  await api.saveFinalGradeRounding('up')
+  const recovery = await api.attendanceRepository.createLearningRecovery({
+    ...recoveryInput, status: 'completed', recoveryDate: '2026-10-02', recoveryGrade: 9.1
+  })
+  const exportCsv = async () => api.buildGIAEGradeCsvExport(
+    await api.assessmentWorkspaceRepository.getWorkspace('y', {teachingAssignmentId: 'a', moduleId: 'b'})
+  )
+  assert.equal(recovery.recoveryGrade, 9.1)
+  assert.equal(recovery.confirmedRecoveryFinalGrade, 10)
+  assert.match((await exportCsv()).csv, /00123,10,/)
+  await api.saveFinalGradeRounding('nearest')
+  await api.attendanceRepository.updateLearningRecovery(recovery.id, {recoveryGrade: 9.1, contents: 'Observação'})
+  assert.match((await exportCsv()).csv, /00123,10,/)
+  const backup = await api.createMAProfessorBackup()
+  assert.equal(api.validateMAProfessorBackup(backup).valid, true)
+  delete backup.data.learningRecoveries[0].confirmedRecoveryFinalGrade
+  await api.restoreMAProfessorBackup(backup)
+  assert.equal((await exportCsv()).rows.length, 0)
+  await api.attendanceRepository.updateLearningRecovery(recovery.id, {recoveryGrade: 9.1})
+  assert.match((await exportCsv()).csv, /00123,9,/)
+  await api.attendanceRepository.updateLearningRecovery(recovery.id, {recoveryGrade: 12})
+  assert.match((await exportCsv()).csv, /00123,12,/)
+})
+
+test('concurrent recovery checks both succeed and report a single creation', async () => {
+  await db.lessons.put(lesson('threshold', {periodCount: 3}))
+  await db.lessonAttendance.put(absence('f', 'threshold'))
+  const check = () => api.attendanceRepository.synchronizeRecoveriesForModule('b')
+  const results = await Promise.all([check(), check()])
+  assert.equal(results.flat().length, 1)
+  assert.equal(await db.learningRecoveries.count(), 1)
+})
+
+test('dashboard shows the unit denominator and distinguishes pending, in-progress and completed recoveries', async () => {
+  await db.lessons.put(lesson('threshold', {periodCount: 3}))
+  await db.lessonAttendance.put(absence('f', 'threshold'))
+  const recovery = await api.attendanceRepository.ensureLearningRecovery('b', 'one')
+  for (const [status, label] of [['pending', 'Recuperação pendente'], ['in_progress', 'Recuperação em curso'], ['completed', 'Recuperação concluída']]) {
+    await db.learningRecoveries.update(recovery.id, {status})
+    const snapshot = await api.dashboardRepository.getDashboard('y', '2026-10-02')
+    const html = renderToStaticMarkup(React.createElement(api.DashboardView, {snapshot, showDailyWorkspace: false}))
+    const card = [...html.matchAll(/<article[^>]*>.*?<\/article>/gs)].find(([content]) => content.includes('Atenção à assiduidade') || content.includes('Recuperação necessária'))?.[0]
+    assert.ok(card?.includes(label), label)
+    assert.match(card, /3\s*\/\s*30 tempos de falta/)
+    if (status === 'completed') assert.doesNotMatch(card, /Recuperação em curso/)
+  }
 })
 
 test('recovery completion removes only selected absences in its own unit and preserves the other unit and history',async()=>{

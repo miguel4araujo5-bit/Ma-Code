@@ -985,6 +985,9 @@ export function validateMAProfessorBackupDataIntegrity(
       value
     } of collections.lessonAttendance.records
   ) {
+    if (value.absenceRecordedAt !== undefined && !isIsoDateTime(value.absenceRecordedAt)) {
+      addIssue(`data.lessonAttendance[${index}].absenceRecordedAt`, 'A data de registo da falta é inválida.')
+    }
     validateEnum(
       value.status,
       ['present', 'absent'],
@@ -1098,6 +1101,14 @@ export function validateMAProfessorBackupDataIntegrity(
     const path =
       `data.learningRecoveries[${index}]`
 
+    if (value.remainingAbsenceIdsAtCompletion !== undefined &&
+        (!Array.isArray(value.remainingAbsenceIdsAtCompletion) || !value.remainingAbsenceIdsAtCompletion.every(isNonEmptyString))) {
+      addIssue(`${path}.remainingAbsenceIdsAtCompletion`, 'A lista de faltas restantes na conclusão da recuperação é inválida.')
+    }
+    if (value.confirmedRecoveryFinalGrade !== undefined &&
+        (!Number.isInteger(value.confirmedRecoveryFinalGrade) || !isScore(value.confirmedRecoveryFinalGrade))) {
+      addIssue(`${path}.confirmedRecoveryFinalGrade`, 'A classificação final da recuperação deve ser inteira, entre 0 e 20.')
+    }
     if (value.recoveryDate != null && !isIsoDate(value.recoveryDate)) addIssue(`${path}.recoveryDate`, 'A data da recuperação não é válida.')
     if (value.recoveryGrade != null && !isScore(value.recoveryGrade)) addIssue(`${path}.recoveryGrade`, 'A nota da recuperação deve estar entre 0 e 20.')
     if (value.selectedAbsenceIds !== undefined && (!Array.isArray(value.selectedAbsenceIds) || !value.selectedAbsenceIds.every(id => typeof id === 'string'))) addIssue(`${path}.selectedAbsenceIds`, 'A seleção de faltas não é válida.')

@@ -387,6 +387,11 @@ function createAttendanceRecord(
   timestamp:
     string
 ): LessonAttendance {
+  const code = effectiveAttendanceCode(draft.status, draft.code)
+  const note = normalizeMultilineText(draft.note)
+  if (existing?.status === draft.status && existing.code === code && existing.note === note) {
+    return existing
+  }
   return {
     id:
       existing?.id ??
@@ -398,15 +403,13 @@ function createAttendanceRecord(
       draft.studentId,
     status:
       draft.status,
-    code:
-      effectiveAttendanceCode(
-        draft.status,
-        draft.code
-      ),
-    note:
-      normalizeMultilineText(
-        draft.note
-      ),
+    code,
+    note,
+    ...(draft.status === 'absent' && {
+      absenceRecordedAt: existing?.status === 'absent'
+        ? existing.absenceRecordedAt ?? existing.updatedAt
+        : timestamp
+    }),
     createdAt:
       existing?.createdAt ??
       timestamp,

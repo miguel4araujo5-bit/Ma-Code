@@ -1,3 +1,4 @@
+import { getLearningRecoveryStatusLabel } from '../attendance/attendanceRepository'
 import DailyWorkspaceView from '../daily/DailyWorkspaceView'
 
 import {
@@ -406,8 +407,7 @@ function AttendanceAlertItem({
 
       <div className="mt-4 flex flex-wrap gap-2 text-xs">
         <span className="rounded-full border border-white/10 bg-white/[0.04] px-3 py-1.5 text-slate-300">
-          {row.summary.absences} faltas em{' '}
-          {row.summary.lessonsTaught} aulas
+          {row.summary.annualAbsencePeriods ?? row.summary.absences}/{row.summary.annualPlannedPeriods ?? row.module.plannedPeriods} tempos de falta
         </span>
 
         <span
@@ -424,7 +424,7 @@ function AttendanceAlertItem({
 
         {row.recovery ? (
           <span className="rounded-full border border-violet-300/20 bg-violet-300/10 px-3 py-1.5 font-bold text-violet-100">
-            Recuperação em curso
+            Recuperação {getLearningRecoveryStatusLabel(row.recovery.status).toLocaleLowerCase('pt-PT')}
           </span>
         ) : null}
       </div>
@@ -642,7 +642,7 @@ export default function DashboardView({
         <SectionHeading
           eyebrow="Assiduidade"
           title="Alertas de faltas e recuperações"
-          description="Alunos que atingiram o nível de aviso ou ultrapassaram o limite definido para recuperação."
+          description="A recuperação é necessária a partir do limite de faltas de cada unidade. Os avisos também identificam quem se aproxima desse limite."
         />
 
         <div className="mt-5 grid gap-3 xl:grid-cols-2">

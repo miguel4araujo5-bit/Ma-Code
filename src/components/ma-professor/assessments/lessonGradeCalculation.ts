@@ -35,6 +35,10 @@ export interface AdditionalCriterionScore {
 const MIN_SCORE = 0
 const MAX_SCORE = 20
 
+export function roundProfessionalFinalGrade(score: Score, rounding: FinalGradeRounding): Score {
+  return Math.max(MIN_SCORE, Math.min(MAX_SCORE, rounding === 'up' ? Math.ceil(score) : Math.round(score)))
+}
+
 function roundScore(
   value: number
 ): Score {
@@ -417,15 +421,7 @@ export function calculateStudentLessonGradeSummary(
   const suggestedGrade =
     allEvaluatedLessonsComplete &&
     provisionalAverage !== null
-      ? Math.max(
-          MIN_SCORE,
-          Math.min(
-            MAX_SCORE,
-            (finalGradeRounding === 'up' ? Math.ceil : Math.round)(
-              provisionalAverage
-            )
-          )
-        )
+      ? roundProfessionalFinalGrade(provisionalAverage, finalGradeRounding)
       : null
 
   return {
