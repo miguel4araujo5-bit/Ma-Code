@@ -25,24 +25,33 @@ export function GIAELessonNumberField({
 export function LessonNumberLabel({
   lessonNumber,
   confirmed,
-  giaeLessonNumber
+  giaeLessonNumber,
+  possibleGIAELessonNumber
 }: {
   lessonNumber?: string | null
   confirmed?: boolean
   giaeLessonNumber?: number | null
+  possibleGIAELessonNumber?: string | null
 }) {
-  if (!lessonNumber && giaeLessonNumber == null) return null
+  const showRecordedNumber = giaeLessonNumber != null &&
+    (!confirmed || String(giaeLessonNumber) !== lessonNumber)
 
   return (
-    <p className="mt-2 text-xs text-slate-400">
+    <>
       {lessonNumber ? (
-        <span className={confirmed ? 'text-emerald-300' : 'text-slate-400'}>
+        <p className={`mt-2 text-xs ${confirmed ? 'text-emerald-300' : 'text-slate-400'}`}>
           Lição {lessonNumber}{confirmed ? '' : ' · prevista'}
-        </span>
+        </p>
       ) : null}
-      {giaeLessonNumber != null && (!confirmed || String(giaeLessonNumber) !== lessonNumber) ? (
-        <span>{lessonNumber ? ' · ' : ''}GIAE {giaeLessonNumber}</span>
+      {showRecordedNumber ? (
+        <p className="mt-1 text-xs text-sky-300/80">
+          Lição {giaeLessonNumber} no programa oficial.
+        </p>
+      ) : possibleGIAELessonNumber ? (
+        <p className="mt-1 text-xs text-sky-300/80">
+          Pode aparecer como lição {possibleGIAELessonNumber} no programa oficial.
+        </p>
       ) : null}
-    </p>
+    </>
   )
 }

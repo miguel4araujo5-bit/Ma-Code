@@ -1046,7 +1046,7 @@ try {
   await page.getByRole('button', { name: 'Mais opções', exact: true }).click()
   await officialNumberField.fill('93')
   await page.getByRole('button', { name: 'Guardar aula', exact: true }).click()
-  await waitText(page, 'GIAE 93')
+  await waitText(page, 'Lição 93 no programa oficial.')
   const numberedBlock = await readBlockSnapshot()
   assert.deepEqual(numberedBlock.lesson, {
     ...blocked.lesson, giaeLessonNumber: 93, updatedAt: numberedBlock.lesson.updatedAt

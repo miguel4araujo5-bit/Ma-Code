@@ -3623,6 +3623,7 @@ export default function DailyWorkspaceView({
                                             lessonNumber={selectedLesson.context.lessonNumber}
                                             confirmed={selectedLesson.context.lessonNumberConfirmed}
                                             giaeLessonNumber={selectedLesson.context.lessonRow.lesson.giaeLessonNumber}
+                                            possibleGIAELessonNumber={selectedLesson.context.possibleGIAELessonNumber}
                                         />
                                         {previousUnsubmittedLesson ? (
                                             <button

@@ -1469,6 +1469,7 @@ export default function LessonEditorDialog({
                     lessonNumber={context.lessonNumber}
                     confirmed={context.lessonNumberConfirmed}
                     giaeLessonNumber={lesson.giaeLessonNumber}
+                    possibleGIAELessonNumber={context.possibleGIAELessonNumber}
                   />
                   {previousUnsubmittedLesson ? (
                     <button
