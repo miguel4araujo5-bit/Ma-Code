@@ -104,7 +104,7 @@ test('numbering follows planned chronology while submission alone confirms progr
  assert.equal(api.getLessonNumbering(lessons[0],lessons).lessonNumberConfirmed,false)
  assert.equal(api.getLessonNumbering(lessons[2],lessons).lessonNumber,'3')
  assert.equal(api.getLessonNumbering(lessons[2],lessons).lessonNumberConfirmed,true)
- assert.equal(api.getLessonNumbering(lessons[2],lessons).hasUnsubmittedLessons,true)
+ assert.deepEqual(api.getLessonNumbering(lessons[2],lessons,new Date(2026,8,16,12)).previousUnsubmittedLesson,{id:'1',date:'2026-09-14'})
 })
 
 test('projection allocates cumulative periods even when one cell crosses a module boundary',()=>{

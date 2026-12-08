@@ -12,9 +12,7 @@ export interface UfcdModuleProgress {
   completionPercent: number
 }
 
-export function todayISO(): ISODate {
-  const date = new Date()
-
+export function todayISO(date = new Date()): ISODate {
   return [
     String(date.getFullYear()).padStart(4, '0'),
     String(date.getMonth() + 1).padStart(2, '0'),
@@ -184,12 +182,31 @@ export function buildUfcdModuleAllocation(modules: ModuleUnit[], lessons: Lesson
   }))
 }
 
-export function getLessonNumbering(lesson: Lesson, lessons: Lesson[]) {
-  const previous = lessons.filter(candidate => candidate.teachingAssignmentId === lesson.teachingAssignmentId && candidate.academicYearId === lesson.academicYearId && lessonOccursBefore(candidate, lesson))
-  const first = previous.filter(lessonReservesUfcdPeriods).reduce((sum, candidate) => sum + candidate.periodCount, 0) + 1
+export function getLessonNumbering(lesson: Lesson, lessons: Lesson[], now = new Date()) {
+  const today = todayISO(now)
+  const currentTime = now.toTimeString().slice(0, 5)
+  let first = 1
+  let pending: Lesson | null = null
+
+  for (const candidate of lessons) {
+    if (
+      candidate.teachingAssignmentId !== lesson.teachingAssignmentId ||
+      candidate.academicYearId !== lesson.academicYearId ||
+      !lessonOccursBefore(candidate, lesson) ||
+      !lessonReservesUfcdPeriods(candidate)
+    ) continue
+
+    first += candidate.periodCount
+
+    const hasEnded = candidate.date < today || (candidate.date === today && candidate.endTime <= currentTime)
+    if (hasEnded && candidate.giaeStatus !== 'submitted' && (!pending || lessonOccursBefore(pending, candidate))) {
+      pending = candidate
+    }
+  }
+
   return {
     lessonNumber: lessonReservesUfcdPeriods(lesson) ? (lesson.periodCount > 1 ? `${first}–${first + lesson.periodCount - 1}` : String(first)) : null,
     lessonNumberConfirmed: lessonReservesUfcdPeriods(lesson) && lessonCountsTowardUfcdProgress(lesson),
-    hasUnsubmittedLessons: previous.some(candidate => lessonReservesUfcdPeriods(candidate) && candidate.giaeStatus !== 'submitted')
+    previousUnsubmittedLesson: pending ? { id: pending.id, date: pending.date } : null
   }
 }

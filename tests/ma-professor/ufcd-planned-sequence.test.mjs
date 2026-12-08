@@ -108,3 +108,31 @@ test('multi-period numbering skips blocked/excluded lessons and ignores another 
   assert.equal(api.getLessonNumbering(current, rows).lessonNumber, '3–4')
   assert.equal(api.getLessonNumbering({ ...current, giaeStatus: 'submitted' }, rows).lessonNumberConfirmed, true)
 })
+
+test('the submission notice targets the latest previous pending lesson that has ended', () => {
+  const now = new Date(2026, 9, 21, 12)
+  const current = lesson('current', '2026-10-24')
+  const older = lesson('older', '2026-10-20')
+  const ended = lesson('ended', '2026-10-21', { startTime: '11:00', endTime: '12:00' })
+  const rows = [
+    lesson('future', '2026-10-23'),
+    lesson('coming-up', '2026-10-21'),
+    lesson('in-progress', '2026-10-21', { startTime: '11:30', endTime: '12:30' }),
+    lesson('submitted', '2026-10-21', { startTime: '11:05', endTime: '11:55', giaeStatus: 'submitted' }),
+    lesson('blocked', '2026-10-21', { startTime: '11:10', endTime: '11:55', status: 'cancelled' }),
+    lesson('excluded', '2026-10-21', { startTime: '11:15', endTime: '11:55', countTowardProgress: false }),
+    lesson('other-assignment', '2026-10-21', { startTime: '11:20', endTime: '11:55', teachingAssignmentId: 'other' }),
+    lesson('other-year', '2026-10-21', { startTime: '11:25', endTime: '11:55', academicYearId: 'other' }),
+    ended,
+    older
+  ]
+
+  assert.deepEqual(api.getLessonNumbering(current, rows, now), {
+    lessonNumber: '7',
+    lessonNumberConfirmed: false,
+    previousUnsubmittedLesson: { id: ended.id, date: ended.date }
+  })
+  assert.deepEqual(api.getLessonNumbering(ended, rows, now).previousUnsubmittedLesson, { id: older.id, date: older.date })
+  const allPastSubmitted = rows.map(row => [ended.id, older.id].includes(row.id) ? { ...row, giaeStatus: 'submitted' } : row)
+  assert.equal(api.getLessonNumbering(current, allPastSubmitted, now).previousUnsubmittedLesson, null)
+})
