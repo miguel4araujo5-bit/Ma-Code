@@ -82,6 +82,7 @@ interface DailyWorkspaceViewProps {
     initialLessonId?: EntityId;
     onSaved?: () => void | Promise<void>;
     onOpenBackup?: () => void;
+    onNavigateToLesson?: (date: ISODate, lessonId: EntityId) => void;
     onHistoryNavigate?: (location: HistoryLocation) => void;
     onNavigationGuardChange?: (
         guard: (() => Promise<boolean>) | null
@@ -516,6 +517,7 @@ export default function DailyWorkspaceView({
     initialLessonId,
     onSaved,
     onOpenBackup,
+    onNavigateToLesson,
     onHistoryNavigate,
     onNavigationGuardChange
 }: DailyWorkspaceViewProps) {
@@ -2515,6 +2517,11 @@ export default function DailyWorkspaceView({
         }
 
         closeSecondaryPanels();
+
+        if (requestedLessonId && onNavigateToLesson) {
+            onNavigateToLesson(nextDate, requestedLessonId);
+            return;
+        }
 
         await loadDate(
             nextDate,
