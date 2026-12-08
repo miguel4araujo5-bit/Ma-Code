@@ -36,7 +36,7 @@ export function LessonNumberLabel({
   return (
     <p className="mt-2 text-xs text-slate-400">
       {lessonNumber ? (
-        <span className={confirmed ? 'text-emerald-300' : undefined}>
+        <span className={confirmed ? 'text-emerald-300' : 'text-slate-400'}>
           Lição {lessonNumber}{confirmed ? '' : ' · prevista'}
         </span>
       ) : null}
