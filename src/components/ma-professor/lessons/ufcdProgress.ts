@@ -182,19 +182,34 @@ export function buildUfcdModuleAllocation(modules: ModuleUnit[], lessons: Lesson
   }))
 }
 
+function formatLessonNumber(first: number, periodCount: number) {
+  return periodCount > 1 ? `${first}–${first + periodCount - 1}` : String(first)
+}
+
 export function getLessonNumbering(lesson: Lesson, lessons: Lesson[], now = new Date()) {
   const today = todayISO(now)
   const currentTime = now.toTimeString().slice(0, 5)
   let first = 1
   let pending: Lesson | null = null
+  let reference: { lesson: Lesson; number: number } | null = null
 
-  for (const candidate of lessons) {
+  const previousLessons = lessons.filter(candidate =>
+    candidate.teachingAssignmentId === lesson.teachingAssignmentId &&
+    candidate.academicYearId === lesson.academicYearId &&
+    lessonOccursBefore(candidate, lesson)
+  )
+  const reservesPeriods = lessonReservesUfcdPeriods(lesson)
+
+  for (const candidate of previousLessons) {
     if (
-      candidate.teachingAssignmentId !== lesson.teachingAssignmentId ||
-      candidate.academicYearId !== lesson.academicYearId ||
-      !lessonOccursBefore(candidate, lesson) ||
-      !lessonReservesUfcdPeriods(candidate)
-    ) continue
+      reservesPeriods && lesson.giaeLessonNumber == null &&
+      candidate.giaeLessonNumber != null &&
+      (!reference || lessonOccursBefore(reference.lesson, candidate))
+    ) {
+      reference = { lesson: candidate, number: candidate.giaeLessonNumber }
+    }
+
+    if (!lessonReservesUfcdPeriods(candidate)) continue
 
     first += candidate.periodCount
 
@@ -204,9 +219,27 @@ export function getLessonNumbering(lesson: Lesson, lessons: Lesson[], now = new 
     }
   }
 
+  let possibleGIAELessonNumber: string | null = null
+  if (reference) {
+    const referenceLesson = reference.lesson
+    // A reference without local periods still identifies one number in the official sequence.
+    const referencePeriods = lessonReservesUfcdPeriods(referenceLesson) ? referenceLesson.periodCount : 1
+    let firstInGIAE = reference.number + referencePeriods
+    for (const candidate of previousLessons) {
+      if (lessonOccursBefore(referenceLesson, candidate) && lessonReservesUfcdPeriods(candidate)) {
+        firstInGIAE += candidate.periodCount
+      }
+    }
+
+    if (firstInGIAE !== first && Number.isSafeInteger(firstInGIAE + lesson.periodCount - 1)) {
+      possibleGIAELessonNumber = formatLessonNumber(firstInGIAE, lesson.periodCount)
+    }
+  }
+
   return {
-    lessonNumber: lessonReservesUfcdPeriods(lesson) ? (lesson.periodCount > 1 ? `${first}–${first + lesson.periodCount - 1}` : String(first)) : null,
-    lessonNumberConfirmed: lessonReservesUfcdPeriods(lesson) && lessonCountsTowardUfcdProgress(lesson),
-    previousUnsubmittedLesson: pending ? { id: pending.id, date: pending.date } : null
+    lessonNumber: reservesPeriods ? formatLessonNumber(first, lesson.periodCount) : null,
+    lessonNumberConfirmed: reservesPeriods && lessonCountsTowardUfcdProgress(lesson),
+    previousUnsubmittedLesson: pending ? { id: pending.id, date: pending.date } : null,
+    possibleGIAELessonNumber
   }
 }
