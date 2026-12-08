@@ -1,3 +1,4 @@
+import { isGIAELessonNumber } from '../lessons/giaeLessonNumber'
 import type {
   BackupValidationIssue,
   LessonAnticipation,
@@ -862,6 +863,10 @@ export function validateMAProfessorBackupDataIntegrity(
       `${path}.giaeStatus`,
       addIssue
     )
+
+    if (value.giaeLessonNumber != null && !isGIAELessonNumber(value.giaeLessonNumber)) {
+      addIssue(`${path}.giaeLessonNumber`, 'O número da lição no GIAE é inválido.')
+    }
 
     if (value.anticipation !== undefined && !isLessonAnticipation(value.anticipation)) {
       addIssue(`${path}.anticipation`, 'Os dados da antecipação são inválidos.')

@@ -1,4 +1,6 @@
 import { extraLessonRepository } from './extraLessonRepository'
+import { parseGIAELessonNumber } from '../lessons/giaeLessonNumber'
+import { GIAELessonNumberField, LessonNumberLabel } from '../lessons/LessonNumberFields'
 import Dexie from 'dexie'
 import {
   type ChangeEvent,
@@ -66,6 +68,7 @@ interface LessonEditorFormState {
   endTime: string
   periodCount: string
   countTowardProgress: boolean
+  giaeLessonNumber?: string
   plannedActivity: string
   summary: string
   summarySource: SummarySource
@@ -196,6 +199,7 @@ function buildInitialForm(
     endTime: initialPosition?.endTime ?? lesson.endTime,
     periodCount: String(lesson.periodCount),
     countTowardProgress: lesson.countTowardProgress,
+    giaeLessonNumber: lesson.giaeLessonNumber?.toString(),
     plannedActivity: lesson.plannedActivity,
     summary: lesson.summary,
     summarySource: lesson.summarySource,
@@ -703,6 +707,7 @@ export default function LessonEditorDialog({
                 form.status === 'cancelled'
                   ? false
                   : form.countTowardProgress,
+              giaeLessonNumber: parseGIAELessonNumber(form.giaeLessonNumber),
               plannedActivity: form.plannedActivity,
               summary: form.summary,
               summarySource: form.summarySource,
@@ -1223,6 +1228,11 @@ export default function LessonEditorDialog({
                       </span>
                     </span>
                   </label>
+                  <GIAELessonNumberField
+                    value={form.giaeLessonNumber}
+                    disabled={saving}
+                    onChange={value => updateForm('giaeLessonNumber', value)}
+                  />
                 </section>
 
                 <section className="grid gap-5 lg:grid-cols-2 xl:grid-cols-1 2xl:grid-cols-2">
@@ -1455,7 +1465,11 @@ export default function LessonEditorDialog({
                       Submetida no programa oficial
                     </button>
                   </div>
-                  {context.lessonNumber ? <p className={`mt-2 text-xs ${context.lessonNumberConfirmed ? 'text-emerald-300' : 'text-slate-400'}`}>Lição {context.lessonNumber}{context.lessonNumberConfirmed ? '' : ' · prevista'}</p> : null}
+                  <LessonNumberLabel
+                    lessonNumber={context.lessonNumber}
+                    confirmed={context.lessonNumberConfirmed}
+                    giaeLessonNumber={lesson.giaeLessonNumber}
+                  />
                   {previousUnsubmittedLesson ? (
                     <button
                       type="button"

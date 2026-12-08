@@ -1040,6 +1040,19 @@ try {
   assert.equal(blocked.lesson.summary, SUMMARY)
   assert.deepEqual(blocked.attendance, beforeBlock.attendance)
   assert.deepEqual(blocked.assessments, beforeBlock.assessments)
+
+  const officialNumberField = page.getByLabel('N.º de lição no GIAE', { exact: true })
+  assert.equal(await officialNumberField.count(), 0)
+  await page.getByRole('button', { name: 'Mais opções', exact: true }).click()
+  await officialNumberField.fill('93')
+  await page.getByRole('button', { name: 'Guardar aula', exact: true }).click()
+  await waitText(page, 'GIAE 93')
+  const numberedBlock = await readBlockSnapshot()
+  assert.deepEqual(numberedBlock.lesson, {
+    ...blocked.lesson, giaeLessonNumber: 93, updatedAt: numberedBlock.lesson.updatedAt
+  })
+  assert.deepEqual(numberedBlock.attendance, blocked.attendance)
+  assert.deepEqual(numberedBlock.assessments, blocked.assessments)
   await dailyDate.fill('2026-09-22')
   await page.waitForFunction(() => {
     const input = document.querySelector('input[type="date"]')
@@ -1049,7 +1062,10 @@ try {
   await page.getByRole('button',{name:'Desbloquear Aula',exact:true}).click()
   await waitText(page, 'Aula desbloqueada. A previsão será recalculada.')
   const afterUnblock = await readBlockSnapshot()
-  assert.deepEqual({...afterUnblock.lesson,updatedAt:beforeBlock.lesson.updatedAt},beforeBlock.lesson)
+  assert.deepEqual(
+    { ...afterUnblock.lesson, updatedAt: beforeBlock.lesson.updatedAt },
+    { ...beforeBlock.lesson, giaeLessonNumber: 93 }
+  )
   assert.deepEqual(afterUnblock.attendance,beforeBlock.attendance)
   assert.deepEqual(afterUnblock.assessments,beforeBlock.assessments)
   assert.deepEqual(afterUnblock.items.map(item=>[item.id,item.status,item.usedLessonId]),beforeBlock.items.map(item=>[item.id,item.status,item.usedLessonId]))

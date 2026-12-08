@@ -4,6 +4,8 @@ import { canRestoreStudentAssessmentDraft } from '../assessments/assessmentProfi
 import { copyTextToClipboard } from './copyTextToClipboard';
 import { maProfessorDb } from '../db';
 import { lessonRepository } from '../lessons/lessonRepository';
+import { parseGIAELessonNumber } from '../lessons/giaeLessonNumber';
+import { GIAELessonNumberField, LessonNumberLabel } from '../lessons/LessonNumberFields';
 import PlanificationSummaryTextarea, {
     appendPlanificationSuggestion,
     getPlanificationSuggestionText
@@ -95,6 +97,7 @@ interface LessonFormState {
     endTime: string;
     periodCount: string;
     countTowardProgress: boolean;
+    giaeLessonNumber?: string;
     plannedActivity: string;
     summary: string;
     summarySource: SummarySource;
@@ -314,6 +317,7 @@ function buildLessonForm(
         ),
         countTowardProgress:
             lesson.countTowardProgress,
+        giaeLessonNumber: lesson.giaeLessonNumber?.toString(),
         plannedActivity:
             lesson.plannedActivity,
         summary: lesson.summary,
@@ -2121,6 +2125,7 @@ export default function DailyWorkspaceView({
                         countTowardProgress:
                             lessonForm
                                 .countTowardProgress,
+                        giaeLessonNumber: parseGIAELessonNumber(lessonForm.giaeLessonNumber),
                         plannedActivity:
                             lessonForm
                                 .plannedActivity,
@@ -3614,7 +3619,11 @@ export default function DailyWorkspaceView({
                                             } catch (failure) { setError(failure instanceof Error ? failure.message : 'Não foi possível emitir a folha.'); }
                                           }}>Emitir novamente Excel e PDF</button>
                                         </p> : null}
-                                        {selectedLesson.context.lessonNumber ? <p className={`mt-2 text-xs ${selectedLesson.context.lessonNumberConfirmed ? 'text-emerald-300' : 'text-slate-400'}`}>Lição {selectedLesson.context.lessonNumber}{selectedLesson.context.lessonNumberConfirmed ? '' : ' · prevista'}</p> : null}
+                                        <LessonNumberLabel
+                                            lessonNumber={selectedLesson.context.lessonNumber}
+                                            confirmed={selectedLesson.context.lessonNumberConfirmed}
+                                            giaeLessonNumber={selectedLesson.context.lessonRow.lesson.giaeLessonNumber}
+                                        />
                                         {previousUnsubmittedLesson ? (
                                             <button
                                                 type="button"
@@ -4448,6 +4457,11 @@ export default function DailyWorkspaceView({
                                         progresso da
                                         UFCD
                                     </label>
+                                    <GIAELessonNumberField
+                                        value={lessonForm.giaeLessonNumber}
+                                        disabled={saving}
+                                        onChange={value => updateLessonForm('giaeLessonNumber', value)}
+                                    />
 
                                     <div className="mt-4 grid gap-3 lg:grid-cols-2">
                                         <label className="text-xs font-bold text-slate-400">
