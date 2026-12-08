@@ -362,6 +362,7 @@ test(
   'a serialized backup restores summaries into a fresh database and survives reopening',
   async () => {
     await seedSourceDevice()
+    await db.lessons.update('lesson-b', { giaeLessonNumber: 19 })
 
     const sourceBackup =
       await runtime.createMAProfessorBackup()
@@ -442,6 +443,8 @@ test(
       ]
     )
 
+    assert.equal((await db.lessons.get('lesson-a')).giaeLessonNumber, undefined)
+    assert.equal((await db.lessons.get('lesson-b')).giaeLessonNumber, 19)
     assert.deepEqual(await runtime.loadPAAActivities('year-2026'), paa)
     assert.equal((await db.weeklyScheduleSlots.get('slot-monday')).summaryReminderText, REMINDER_TEXT)
     const restoredBackup =

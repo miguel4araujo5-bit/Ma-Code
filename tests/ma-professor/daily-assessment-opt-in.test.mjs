@@ -69,7 +69,12 @@ function buildRows(scoresByStudentId = {}) {
   return helpers.buildStudentRows(structuredClone(rows), { criteria, scoresByStudentId, activity: '' })
 }
 
+const giaeLessonNumber = compile(await readFile(
+  new URL('../../src/components/ma-professor/lessons/giaeLessonNumber.ts', import.meta.url),
+  'utf8'
+))
 const runSave = compile(
+  'const { parseGIAELessonNumber } = require("giaeLessonNumber");\n' +
   'export async function runSave(students, criteria, status = "taught") {\n' +
   'const calls = { lessons: [], grids: [], errors: [] };\n' +
   'const assessmentEnabled = isDailyAssessmentEnabled(students);\n' +
@@ -89,7 +94,8 @@ const runSave = compile(
   'const parseDailyCriterionScore = value => { const score = Number(value); if (!value.trim() || !Number.isFinite(score) || score < 0 || score > 20) throw new Error("Invalid score"); return score };\n' +
   functionSource('isDailyAssessmentEnabled') + '\n' +
   functionSource('saveAll') + '\n' +
-  'return { saved: await saveAll({ reload: false, announce: false }), calls };\n}'
+  'return { saved: await saveAll({ reload: false, announce: false }), calls };\n}',
+  { giaeLessonNumber }
 ).runSave
 
 test('opening a lesson leaves every unassessed pupil blank and saving attendance creates no evaluation', async () => {

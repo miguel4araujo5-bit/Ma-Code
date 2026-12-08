@@ -123,6 +123,7 @@ export interface DailyLessonSaveDraft {
   endTime: LocalTime
   periodCount: number
   countTowardProgress: boolean
+  giaeLessonNumber?: Lesson['giaeLessonNumber']
   plannedActivity: string
   summary: string
   summarySource: SummarySource
@@ -1267,6 +1268,7 @@ export class DailyWorkspaceRepository {
                 'cancelled'
                   ? false
                   : input.countTowardProgress,
+              giaeLessonNumber: input.giaeLessonNumber,
               plannedActivity:
                 input.plannedActivity,
               summary:

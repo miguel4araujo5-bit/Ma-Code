@@ -283,6 +283,7 @@ export interface Lesson extends AuditFields {
   planificationItemIds: EntityId[]
   giaeStatus: GIAEStatus
   giaeSubmittedAt: ISODateTime | null
+  giaeLessonNumber?: number | null
   notes: string
 }
 
