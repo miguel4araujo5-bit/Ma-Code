@@ -108,7 +108,7 @@ export interface CalendarWorkspaceSnapshot {
 export interface CalendarLessonEditorContext {
   lessonNumber?: string | null
   lessonNumberConfirmed?: boolean
-  hasUnsubmittedLessons?: boolean
+  previousUnsubmittedLesson?: Pick<Lesson, 'id' | 'date'> | null
   lessonRow: CalendarLessonRow
   assignmentModules: ModuleUnit[]
   previousLessonTemplate: PreviousLessonTemplate | null

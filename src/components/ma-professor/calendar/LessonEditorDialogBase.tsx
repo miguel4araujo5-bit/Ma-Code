@@ -353,6 +353,7 @@ export default function LessonEditorDialog({
     useRef<DailyLessonAssessmentSectionHandle>(null)
 
   const lesson = context.lessonRow.lesson
+  const previousUnsubmittedLesson = context.previousUnsubmittedLesson
 
   const subjectLabel =
     context.lessonRow.subject.shortName.trim() ||
@@ -1455,7 +1456,16 @@ export default function LessonEditorDialog({
                     </button>
                   </div>
                   {context.lessonNumber ? <p className={`mt-2 text-xs ${context.lessonNumberConfirmed ? 'text-emerald-300' : 'text-slate-400'}`}>Lição {context.lessonNumber}{context.lessonNumberConfirmed ? '' : ' · prevista'}</p> : null}
-                  {context.hasUnsubmittedLessons ? <p className="mt-2 text-xs text-amber-300">Há lições por submeter.</p> : null}
+                  {previousUnsubmittedLesson ? (
+                    <button
+                      type="button"
+                      className="mt-2 block text-xs text-amber-300 underline underline-offset-2 disabled:opacity-50"
+                      disabled={saving}
+                      onClick={() => void onOpenLesson(previousUnsubmittedLesson.id)}
+                    >
+                      Há lições por submeter.
+                    </button>
+                  ) : null}
                 </section>
               </div>
 

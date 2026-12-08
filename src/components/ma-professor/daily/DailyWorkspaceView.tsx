@@ -1005,6 +1005,7 @@ export default function DailyWorkspaceView({
 
     const selectedLesson =
         workspace?.selectedLesson ?? null;
+    const previousUnsubmittedLesson = selectedLesson?.context.previousUnsubmittedLesson;
 
     const lessonRow =
         selectedLesson?.context
@@ -3607,7 +3608,16 @@ export default function DailyWorkspaceView({
                                           }}>Emitir novamente Excel e PDF</button>
                                         </p> : null}
                                         {selectedLesson.context.lessonNumber ? <p className={`mt-2 text-xs ${selectedLesson.context.lessonNumberConfirmed ? 'text-emerald-300' : 'text-slate-400'}`}>Lição {selectedLesson.context.lessonNumber}{selectedLesson.context.lessonNumberConfirmed ? '' : ' · prevista'}</p> : null}
-                                        {selectedLesson.context.hasUnsubmittedLessons ? <p className="mt-1 text-xs text-amber-300" role="status">Há lições por submeter.</p> : null}
+                                        {previousUnsubmittedLesson ? (
+                                            <button
+                                                type="button"
+                                                className="mt-1 block text-xs text-amber-300 underline underline-offset-2 disabled:opacity-50"
+                                                disabled={loading || saving}
+                                                onClick={() => void selectLesson(previousUnsubmittedLesson.date, previousUnsubmittedLesson.id)}
+                                            >
+                                                Há lições por submeter.
+                                            </button>
+                                        ) : null}
                                         <div className="mt-2 flex flex-col gap-2">
                                             <p className="min-w-0 text-[0.68rem] leading-4 text-slate-500">
                                                 {lessonIsFuture
