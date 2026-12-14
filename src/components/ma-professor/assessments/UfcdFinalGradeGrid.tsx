@@ -8,6 +8,7 @@ import BaseUfcdFinalGradeGrid from './UfcdFinalGradeGridBase'
 import UfcdCfpPreview from './UfcdCfpPreview'
 import UfcdFinalGradeExcelImportPanel from './UfcdFinalGradeExcelImportPanel'
 import GIAEGradeCsvExport from './GIAEGradeCsvExport'
+import { getUfcdGradeDifference } from './ufcdGradeReview'
 
 import {
   resolveModuleCompletionDate
@@ -113,32 +114,49 @@ export default function UfcdFinalGradeGrid(
     Boolean(props.savingStudentId) ||
     hasDirtyGradeDrafts
 
-  const roundingRows = props.snapshot.selectedGroup?.educationType === 'regular' ? [] :
-    props.snapshot.studentRows.filter(row => {
-      const summary = row.gradeSummary
-      const current = props.gradeDrafts[row.student.id] ?? buildPersistedDraft(row)
-      return !row.recoveryPending && summary.allActiveCriteriaAssessed &&
-        summary.confirmedFinalGrade !== null && summary.suggestedGrade !== null &&
-        current.finalGrade.trim() !== String(summary.suggestedGrade)
-    })
+  const reviews = props.snapshot.studentRows.flatMap(row => {
+    const difference = getUfcdGradeDifference(props.snapshot, row)
+    if (!difference) return []
+    const current = props.gradeDrafts[row.student.id] ?? buildPersistedDraft(row)
+    return [{ ...difference, student: row.student, current: current.finalGrade.trim() }]
+  })
+  const roundingRows = reviews.filter(item => item.current !== String(item.suggested))
+  const busy = Boolean(props.loading) || Boolean(props.savingStudentId)
 
   return (
     <>
-      {roundingRows.length > 0 ? (
+      {reviews.length > 0 ? (
         <div className="rounded-2xl border border-amber-300/25 bg-amber-300/[0.06] p-4 text-sm text-amber-100">
-          <p role="status" className="font-bold">{roundingRows.length === 1 ? 'Existe 1 nota final diferente' : `Existem ${roundingRows.length} notas finais diferentes`} da sugestão de arredondamento atual.</p>
-          <p className="mt-2 leading-6">O PDF, o Excel e o CSV usam as notas finais guardadas. Aplique a regra à turma, reveja as notas e clique em «Guardar / confirmar» antes de emitir novamente.</p>
-          <button type="button" disabled={Boolean(props.loading) || Boolean(props.savingStudentId)}
-            onClick={() => {
-              for (const row of roundingRows) props.onDraftChange(row.student.id, { finalGrade: String(row.gradeSummary.suggestedGrade) })
-            }}
-            className="mt-3 rounded-xl border border-amber-200/30 bg-amber-300/10 px-4 py-2.5 text-sm font-bold text-amber-50 disabled:opacity-40">Aplicar arredondamento à turma</button>
+          <p role="status" className="font-bold">Notas guardadas diferentes do arredondamento atual</p>
+          <ul className="mt-2 divide-y divide-amber-200/15">
+            {reviews.map(({ student, saved, suggested, current }) => {
+              const useSaved = current === String(suggested)
+              return (
+                <li key={student.id} className="flex flex-wrap items-center justify-between gap-2 py-2">
+                  <span>N.º {student.number} · {student.name} · Guardada {saved} · Sugestão {suggested} · Na folha <strong>{current || '—'}</strong></span>
+                  <button type="button" disabled={busy}
+                    onClick={() => props.onDraftChange(student.id, { finalGrade: String(useSaved ? saved : suggested) })}
+                    className="rounded-lg border border-amber-200/30 px-3 py-2 font-bold disabled:opacity-40">
+                    {useSaved ? `Manter ${saved}` : `Usar ${suggested}`}
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+          <p className="mt-2 leading-6">Reveja as notas da folha e clique em «Guardar / confirmar». O PDF, o Excel e o CSV usam as notas guardadas.</p>
+          {roundingRows.length > 0 ? (
+            <button type="button" disabled={busy}
+              onClick={() => {
+                for (const item of roundingRows) props.onDraftChange(item.student.id, { finalGrade: String(item.suggested) })
+              }}
+              className="mt-3 rounded-xl border border-amber-200/30 bg-amber-300/10 px-4 py-2.5 text-sm font-bold text-amber-50 disabled:opacity-40">Aplicar arredondamento à turma</button>
+          ) : null}
         </div>
       ) : null}
 
       <GIAEGradeCsvExport
         snapshot={props.snapshot}
-        disabled={Boolean(props.loading) || Boolean(props.savingStudentId)}
+        disabled={busy}
         hasUnsavedChanges={hasDirtyGradeDrafts}
       />
 
