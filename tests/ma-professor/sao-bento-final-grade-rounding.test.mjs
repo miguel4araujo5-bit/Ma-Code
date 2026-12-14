@@ -22,9 +22,16 @@ export { exportUfcdFinalGradeExcel } from '${base}assessments/ufcdFinalGradeExce
 export { loadFinalGradeRounding, saveFinalGradeRounding } from '${base}settings/absenceGradeSettingsRepository';
 export { AbsenceGradeSettingsPanel } from '${base}settings/AbsenceGradeSettingsPanel';
 export { default as UfcdFinalGradeGrid } from '${base}assessments/UfcdFinalGradeGrid';
+export { default as ProfessionalAssessmentWorkspaceView } from '${base}assessments/ProfessionalAssessmentWorkspaceView';
 export { createMAProfessorBackup, restoreMAProfessorBackup, validateMAProfessorBackup } from '${base}settings/backupRepository';
 export { encryptMAProfessorBackupV3Data, decryptMAProfessorBackupV3Data } from '${base}sync/cloudBackupV3Crypto';
-`, resolveDir: root }, bundle: true, jsx: 'automatic', write: false, platform: 'node', format: 'cjs', packages: 'external' })
+`, resolveDir: root }, bundle: true, jsx: 'automatic', write: false, platform: 'node', format: 'cjs', packages: 'external',
+  plugins: [{ name: 'local-teacher', setup(builder) {
+    builder.onLoad({ filter: /\/access\/AccessGate\.tsx$/ }, () => ({
+      contents: "export const useMAProfessorAccess=()=>({session:{email:'rounding@example.test'}})", loader: 'ts'
+    }))
+  } }]
+})
 writeFileSync(runtimePath, bundle.outputFiles[0].text)
 const dom = new JSDOM('', { url: 'https://rounding.test' })
 globalThis.window = dom.window
@@ -280,7 +287,7 @@ test('the sheet applies current rounding to previously saved finals for general 
     await act(async () => { view.render(createElement(Sheet, { loading: true })) })
     assert.equal(button('Aplicar arredondamento à turma').disabled, true)
     await act(async () => { view.render(createElement(Sheet)) })
-    await waitFor(() => Boolean(button('Avaliação guardada')))
+    await waitFor(() => Boolean(button('Guardar / confirmar · 2')))
     await act(async () => { button('Aplicar arredondamento à turma').click() })
     assert.equal(currentDrafts.general.finalGrade, '15')
     assert.equal(currentDrafts.acs.finalGrade, '18')
@@ -324,6 +331,82 @@ test('the sheet applies current rounding to previously saved finals for general 
       globalThis.fetch = oldFetch; URL.createObjectURL = oldCreate; URL.revokeObjectURL = oldRevoke
       window.HTMLAnchorElement.prototype.click = oldClick
     }
+  } finally { await act(async () => view.unmount()); host.remove() }
+})
+
+test('the professional sheet refreshes a previous suggestion after new scores and keeps a manual final', async t => {
+  const save = (studentId, finalGrade) => rt.assessmentWorkspaceRepository.saveModuleFinalGrade({
+    moduleId: 'unit', studentId, finalGrade, selfAssessmentGrade: 15, note: 'Teste'
+  })
+  await setScore(16.8)
+  await save('general', 17)
+  await save('acs', 16)
+  await db.assessmentCriteria.update('general', { weightPercent: 60 })
+  await db.assessmentResults.update('general', { score: 18 })
+  for (const [id, order, score] of [['d2', 2, 17], ['d3', 3, 16.9]]) {
+    await db.assessmentCriteria.add({ ...await db.assessmentCriteria.get('general'), id, name: id, order, weightPercent: 20 })
+    await db.lessonAssessments.add({ ...await db.lessonAssessments.get('assessment-general'), id, criterionId: id })
+    await db.assessmentResults.add({ ...await db.assessmentResults.get('general'), id, assessmentId: id, score })
+  }
+  await db.assessmentResults.update('acs', { score: 17.6 })
+  db.close(); await db.open()
+  const initial = await workspace()
+  const summary = initial.studentRows[0].gradeSummary
+  assert.deepEqual([summary.provisionalAverage, summary.suggestedGrade, summary.confirmedFinalGrade], [17.58, 18, 17])
+  const before = await db.moduleFinalGrades.toArray()
+  const host = document.createElement('div'); document.body.append(host)
+  const view = createRoot(host)
+  const field = id => host.querySelector('[aria-label="Nível final de Aluno fictício ' + id + '"]')
+  const button = label => [...host.querySelectorAll('button')].find(item => item.textContent.trim().startsWith(label))
+  const waitFor = async predicate => {
+    for (let i = 0; i < 100 && !predicate(); i++) await act(async () => { await new Promise(resolve => setTimeout(resolve, 10)) })
+    assert.ok(predicate(), 'the professional sheet did not finish updating')
+  }
+  const saved = [], warnings = []
+  t.mock.method(window, 'confirm', message => { warnings.push(message); return false })
+  const downloads = t.mock.method(URL, 'createObjectURL', () => 'blob:unexpected')
+  function Workspace() {
+    const [snapshot, setSnapshot] = useState(initial)
+    return createElement(rt.ProfessionalAssessmentWorkspaceView, { snapshot, onFiltersChange: () => {},
+      onSaveFinalGrade: async input => {
+        await rt.assessmentWorkspaceRepository.saveModuleFinalGrade(input)
+        setSnapshot(await workspace()); saved.push(input.studentId)
+      } })
+  }
+  try {
+    await act(async () => { view.render(createElement(Workspace)) })
+    await waitFor(() => field('general'))
+    assert.equal(field('general').value, '18')
+    assert.equal(field('acs').value, '16')
+    await act(async () => button('Manter 17').click())
+    assert.equal(field('general').value, '17')
+    assert.ok(button('Guardar / confirmar · 1'))
+    await act(async () => button('Usar 18').click())
+    assert.equal(field('general').value, '18')
+    await act(async () => { assert.deepEqual(await db.moduleFinalGrades.toArray(), before) })
+    assert.equal(button('Exportar PDF').disabled, true)
+    assert.equal(button('Exportar Excel completo').disabled, true)
+    await act(async () => button('Descarregar CSV').click())
+    assert.match(warnings[0], /17.*18/)
+    assert.equal(downloads.mock.callCount(), 0)
+    await act(async () => button('Guardar / confirmar').click())
+    await waitFor(() => button('Avaliação guardada'))
+    assert.deepEqual(saved, ['general'])
+    await act(async () => button('Emitir Excel e PDF').click())
+    assert.match(warnings[1], /16.*18/)
+    assert.doesNotMatch(warnings[1], /17.*18/)
+    assert.equal(downloads.mock.callCount(), 0)
+    await act(async () => button('Usar 18').click())
+    assert.equal(field('acs').value, '18')
+    await act(async () => button('Manter 16').click())
+    assert.equal(field('acs').value, '16')
+    assert.ok(button('Avaliação guardada'))
+    db.close(); await db.open()
+    const snapshot = await workspace()
+    assert.deepEqual(rt.buildUfcdCfpModel(snapshot).rows.map(row => row.finalGrade), [18, 16])
+    assert.deepEqual(rt.buildGIAEGradeCsvExport(snapshot).rows.map(row => row.grade), [18, 16])
+    assert.equal(snapshot.studentRows[0].finalGradeRecord.selfAssessmentGrade, 15)
+    assert.equal(snapshot.studentRows[0].finalGradeRecord.note, 'Teste')
   } finally { await act(async () => view.unmount()); host.remove() }
 })
 

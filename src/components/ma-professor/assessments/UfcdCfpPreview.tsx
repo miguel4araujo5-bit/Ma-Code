@@ -1,4 +1,5 @@
 import { maProfessorDb } from '../db'
+import { confirmUfcdGradeExport, getUfcdGradeDifference } from './ufcdGradeReview'
 import {
   Fragment,
   useEffect,
@@ -262,7 +263,8 @@ export default function UfcdCfpPreview({
             current,
             persisted
           ) ||
-          requiresConfirmation
+          requiresConfirmation ||
+          getUfcdGradeDifference(snapshot, row)?.followedSuggestion
         )
       }
     )
@@ -413,6 +415,7 @@ export default function UfcdCfpPreview({
       return
     }
 
+    if (!confirmUfcdGradeExport(snapshot)) return
     if (snapshot.studentRows.some(row => row.recoveryPending) && !window.confirm('Existem alunos com avaliação pendente por recuperação. Esses alunos ficam sem nota na folha final. Pretende prosseguir?')) return
     setExporting(kind)
     setError('')

@@ -11,6 +11,7 @@ import PlanificationSummaryTextarea, {
     getPlanificationSuggestionText
 } from '../calendar/PlanificationSummaryTextarea';
 import { getUfcdEmissionFingerprint } from '../assessments/ufcdCfpModel';
+import { confirmUfcdGradeExport } from '../assessments/ufcdGradeReview';
 import { exportUfcdFinalGradeExcel } from '../assessments/ufcdFinalGradeExcelExport';
 import { exportUfcdCfpPdf } from '../assessments/ufcdCfpPdfExport';
 import {
@@ -3611,6 +3612,7 @@ export default function DailyWorkspaceView({
                                           A avaliação foi alterada depois da última emissão. <button type="button" className="underline" disabled={saving} onClick={async () => {
                                             try {
                                               const snapshot = selectedLesson.assessmentOverview!;
+                                              if (!confirmUfcdGradeExport(snapshot)) return;
                                               if (snapshot.studentRows.some(row => row.recoveryPending) && !window.confirm('Existem alunos com avaliação pendente por recuperação. Esses alunos ficam sem nota. Pretende prosseguir?')) return;
                                               await exportUfcdFinalGradeExcel(snapshot);
                                               await exportUfcdCfpPdf(snapshot);
