@@ -109,12 +109,8 @@ const lessonRepositoryUrl = transpile(`
   };
 `)
 
-const temporalSafetyUrl = transpile(`
-  export function assertLessonNotTaughtInFuture(date, status) {
-    if (status === 'taught' && date > '2026-09-07') {
-      throw new Error('Uma aula futura não pode ser marcada como dada.');
-    }
-  }
+const attendanceUrl = transpile(`
+  export const attendanceRepository = { async reconcileSubmittedAbsences() {} }
 `)
 
 const source = await readFile(
@@ -132,8 +128,8 @@ const runtime = source
     `'${lessonRepositoryUrl}'`
   )
   .replaceAll(
-    "'./lessons/lessonTemporalSafety'",
-    `'${temporalSafetyUrl}'`
+    "'./attendance/attendanceRepository'",
+    `'${attendanceUrl}'`
   )
 
 const module = await import(

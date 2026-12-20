@@ -2,18 +2,19 @@ import { useRef, useState, type ChangeEvent, type DragEvent } from 'react'
 import { maProfessorRepository, type SetupSnapshot } from '../../repository'
 import { todayISO } from '../../lessons/ufcdProgress'
 import { prepareGiaeHistory, type HistoryBook } from './giaeHistory'
-import {
-  deferGiaeHistory, reviewGiaeHistory, saveGiaeHistory, selectUniqueHistoryEntries,
-  type HistoryChoice, type HistoryConflict
-} from './giaeHistoryRepository'
+import { deferGiaeHistory, reviewGiaeHistory, saveGiaeHistory } from './giaeHistoryRepository'
+import { selectedChanges, type HistoryChoices } from './reconcileHistory'
+import { maProfessorHistory } from '../../history/sessionHistory'
+import { useMAProfessorAccess } from '../../access/AccessGate'
+import { readMAProfessorAccessSession } from '../../access/accessStorage'
+import HistoryReview from './HistoryReview'
 
-type Props = { academicYearId: string; onDone: () => void | Promise<void> }
+type Props = { academicYearId: string; onDone: (notice?: string) => void | Promise<void> }
 type Loaded = { books: HistoryBook[]; duplicates: string[]; errors: string[]; snapshot: SetupSnapshot }
-type Review = ReturnType<typeof prepareGiaeHistory> & {
-  conflicts: HistoryConflict[]; ambiguous: number; divergent: number
-}
+type Review = ReturnType<typeof prepareGiaeHistory> & Awaited<ReturnType<typeof reviewGiaeHistory>> & { input: ReturnType<typeof prepareGiaeHistory>['entries'] }
 
 export default function GiaeHistoryOnboarding({ academicYearId, onDone }: Props) {
+  const { session } = useMAProfessorAccess()
   const input = useRef<HTMLInputElement>(null)
   const busy = useRef(false)
   const [working, setWorking] = useState('')
@@ -22,7 +23,7 @@ export default function GiaeHistoryOnboarding({ academicYearId, onDone }: Props)
   const [name, setName] = useState('')
   const [duplicatesConfirmed, setDuplicatesConfirmed] = useState(false)
   const [error, setError] = useState('')
-  const [choices, setChoices] = useState<Record<string, HistoryChoice>>({})
+  const [choices, setChoices] = useState<HistoryChoices>({})
 
   async function run(message: string, operation: () => Promise<void>) {
     if (busy.current) return
@@ -41,15 +42,17 @@ export default function GiaeHistoryOnboarding({ academicYearId, onDone }: Props)
 
   async function buildReview(data: Loaded, teacherName: string) {
     const prepared = prepareGiaeHistory(data.books, teacherName, data.snapshot, todayISO())
-    const unique = selectUniqueHistoryEntries(prepared.entries)
-    const conflicts = await reviewGiaeHistory(academicYearId, unique.entries)
+    const comparison = await reviewGiaeHistory(academicYearId, prepared.entries)
+    if (!prepared.teacher && loaded === data) {
+      setError('Não foi possível distinguir o docente. Verifique o nome completo tal como aparece no livro de ponto.')
+    }
     setChoices({})
-    setReview({ ...prepared, ...conflicts, entries: unique.entries, divergent: unique.divergent })
+    setReview({ ...prepared, ...comparison, input: prepared.entries })
   }
 
   async function load(files: File[]) {
     if (files.length === 0) return
-    await run('A ler os PDFs…', async () => {
+    await run('A ler os livros de ponto…', async () => {
       setLoaded(null)
       setReview(null)
       setDuplicatesConfirmed(false)
@@ -65,7 +68,7 @@ export default function GiaeHistoryOnboarding({ academicYearId, onDone }: Props)
           if (books.some(existing => existing.hash === book.hash)) duplicates.push(file.name)
           else books.push(book)
         } catch (failure) {
-          errors.push(file.name + ' — ' + (failure instanceof Error ? failure.message : 'Não foi possível ler o PDF.'))
+          errors.push(file.name + ' — ' + (failure instanceof Error ? failure.message : 'Não foi possível ler o ficheiro.'))
         }
       }
       const data = { books, duplicates, errors, snapshot }
@@ -89,43 +92,50 @@ export default function GiaeHistoryOnboarding({ academicYearId, onDone }: Props)
   async function save() {
     if (!review) return
     await run('A guardar o histórico…', async () => {
-      const confirmation = Object.fromEntries(review.conflicts.map(conflict =>
-        [conflict.key, { choice: choices[conflict.key], version: conflict.version }]
-      ))
-      await saveGiaeHistory(academicYearId, review.entries, confirmation)
-      await onDone()
+      if (readMAProfessorAccessSession()?.email !== session.email) {
+        throw new Error('A conta mudou. Volte a abrir o histórico nesta conta.')
+      }
+      maProfessorHistory.setScope(session.email + ':' + academicYearId)
+      const result = await saveGiaeHistory(academicYearId, review.input, review.version, choices)
+      await onDone('Histórico do GIAE guardado · ' + result.saved + (result.saved === 1 ? ' aula · ' : ' aulas · ') +
+        result.absences + (result.absences === 1 ? ' falta.' : ' faltas.') + ' Pode desfazer nesta sessão.')
     })
   }
 
-  const locked = review?.entries.filter(entry => entry.lesson.status === 'cancelled').length ?? 0
-  const missingMarks = review?.entries.filter(entry => entry.rosterIssue).length ?? 0
-  const canSave = Boolean(review?.entries.length && (!loaded?.duplicates.length || duplicatesConfirmed) &&
-    review.conflicts.every(conflict => choices[conflict.key]))
+  const total = review?.blocks.reduce((n, block) => n + block.plans.filter(p => selectedChanges(block, p, choices).write).length, 0) ?? 0
+  const canSave = total > 0 && (!loaded?.duplicates.length || duplicatesConfirmed)
   const secondary = 'rounded-xl border border-slate-500 px-4 py-2 text-sm font-semibold text-slate-200 disabled:opacity-50'
   const primary = 'rounded-xl bg-cyan-300 px-5 py-3 text-sm font-bold text-slate-950 disabled:opacity-50'
 
   return (
-    <main className="mx-auto max-w-3xl px-4 py-8 text-white">
-      <section className="space-y-5 rounded-3xl border border-slate-700 bg-slate-950 p-6">
-        <h1 className="text-2xl font-bold">Preencher as aulas anteriores a hoje?</h1>
-        <p className="text-sm leading-6 text-slate-300">
-          Recomendamos que importe o histórico de sumários e faltas. Exporte do GIAE os livros de ponto
-          das suas turmas em PDF e carregue-os aqui. O MA‑Professor identifica os seus registos.
-          Sem a importação, podem aparecer avisos de sumários em falta e o histórico de faltas pode ficar incompleto.
-        </p>
+    <main className="mx-auto max-w-3xl break-words px-4 py-6 text-white [overflow-wrap:anywhere]">
+      <section className="space-y-5 rounded-3xl border border-slate-700 bg-slate-950 p-4 sm:p-6">
+        <div className="space-y-2">
+          <p className="text-xs font-bold uppercase tracking-wider text-cyan-200">Ensino profissional · GIAE</p>
+          <h1 className="text-2xl font-bold">Está a começar a meio do ano?</h1>
+          <p className="text-sm leading-6 text-slate-300">
+            Recupere os sumários, as faltas e o progresso das unidades até ontem.
+            Escolha os livros de ponto das suas turmas. O MA‑Professor identifica as suas aulas neste dispositivo.
+          </p>
+          <details className="text-sm leading-6 text-slate-300">
+            <summary className="cursor-pointer font-semibold text-cyan-200">Como exportar no GIAE?</summary>
+            Abra o Livro de Ponto de cada turma e inclua o registo de sumários e as faltas desde o início do ano letivo.
+            Exporte em Excel (.xlsx) ou PDF com texto. Pode escolher vários ficheiros de uma vez.
+          </details>
+        </div>
         <div onDragOver={event => event.preventDefault()} onDrop={dropFiles}
           className="space-y-3 rounded-2xl border border-dashed border-cyan-500/60 p-5 text-center">
-          <input ref={input} type="file" accept=".pdf,application/pdf" multiple onChange={chooseFiles} className="hidden" />
+          <input ref={input} type="file" accept=".xlsx,.pdf,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" multiple onChange={chooseFiles} className="hidden" />
           <button type="button" disabled={Boolean(working)} onClick={() => input.current?.click()} className={primary}>
-            {loaded ? 'Escolher outros PDFs' : 'Importar histórico'}
+            {loaded ? 'Escolher outros ficheiros' : 'Importar histórico'}
           </button>
-          <p className="text-sm text-slate-300">Também pode arrastar os PDFs para aqui.</p>
+          <p className="text-sm text-slate-300">Excel ou PDF · Pode arrastar os ficheiros para aqui.</p>
         </div>
         {working && <p role="status" className="text-sm text-cyan-200">{working}</p>}
-        {error && <p role="alert" className="text-sm text-rose-200">{error}</p>}
-        {loaded?.errors.map((failure, index) => <p key={index} className="text-sm text-rose-200">{failure}</p>)}
-        {Boolean(loaded?.duplicates.length) && <div className="space-y-2 rounded-xl bg-amber-950/50 p-4 text-sm text-amber-100">
-          <p>PDF repetido. Os seguintes ficheiros têm exatamente o mesmo conteúdo de outro PDF carregado.</p>
+        {error && <p role="alert" className="text-sm border-l-2 border-rose-500 pl-3 text-white">{error}</p>}
+        {loaded?.errors.map((failure, index) => <p key={index} className="text-sm border-l-2 border-rose-500 pl-3 text-white">{failure}</p>)}
+        {Boolean(loaded?.duplicates.length) && <div className="space-y-2 rounded-xl border border-amber-500/60 bg-slate-900 p-4 text-sm text-white">
+          <p>Ficheiros repetidos. Será usada apenas uma cópia de cada livro.</p>
           <p>{loaded?.duplicates.join(', ')}</p>
           <label className="flex items-center gap-2">
             <input type="checkbox" checked={duplicatesConfirmed} onChange={event => setDuplicatesConfirmed(event.target.checked)} />
@@ -137,7 +147,7 @@ export default function GiaeHistoryOnboarding({ academicYearId, onDone }: Props)
             event.preventDefault()
             void run('A identificar o docente…', () => buildReview(loaded, name))
           }} className="space-y-3">
-            <p className="text-sm text-amber-200">O MA‑Professor precisa de identificar o autor com segurança. Indique o seu nome tal como consta do GIAE.</p>
+            <p className="text-sm text-slate-200">O MA‑Professor precisa de identificar o autor com segurança. Indique o seu nome tal como consta do GIAE.</p>
             <label className="block text-sm">
               Nome no GIAE
               <input value={name} onChange={event => setName(event.target.value)}
@@ -147,41 +157,38 @@ export default function GiaeHistoryOnboarding({ academicYearId, onDone }: Props)
           </form>
         ) : null}
         {review?.teacher && <div className="space-y-3 text-sm">
-          <p><strong>{review.entries.length} aulas identificadas</strong> · {locked} bloqueadas.</p>
-          {missingMarks > 0 && <p className="text-amber-200">Há faltas por identificar em {missingMarks} aulas. Serão guardadas as faltas associadas com segurança.</p>}
+          <p><strong>{review.entries.length} {review.entries.length === 1 ? 'aula identificada' : 'aulas identificadas'}</strong> · {loaded?.books.flatMap(b => b.rows).find(r => r.teacherId === review.teacher && r.teacher)?.teacher} ({review.teacher})</p>
+          <button type="button" className="text-cyan-200 underline" disabled={Boolean(working)}
+            onClick={() => { setName(''); setReview({ ...review, teacher: null }) }}>Escolher outro docente</button>
+          <p className="text-slate-300">Confirme o docente e as turmas. Os conflitos mantêm os dados do Diário até escolher outra opção. As faltas existentes são preservadas.</p>
+          {review.blocks.some(block => block.issue || (block.moved && !choices[block.key])) &&
+            <p className="border-l-2 border-amber-500 pl-3">Há horários por rever. Os blocos sem confirmação ficam de fora.</p>}
+          {loaded && <HistoryReview blocks={review.blocks} snapshot={loaded.snapshot} choices={choices}
+            toggle={key => setChoices(previous => ({ ...previous, [key]: !previous[key] }))} />}
           {review.issues.length > 0 && <details className="rounded-xl bg-slate-900 p-3">
             <summary>{review.issues.length} registos ficaram fora da seleção.</summary>
             <ul className="mt-2 list-disc space-y-1 pl-5">
               {review.issues.map(({ row, file, reason }, index) => <li key={index}>
-                {file}, página {row.page} · {row.date} {row.start} · {reason}
+                {file} · {row.sheet ? row.sheet + ' · linha ' : 'página '}{row.page} · {row.group} {row.subject} {row.unit} · {row.date} {row.start} · {reason}
               </li>)}
             </ul>
           </details>}
-          {(review.ambiguous > 0 || review.divergent > 0) && <p className="text-amber-200">
-            {review.ambiguous + review.divergent} posições têm vários registos incompatíveis e ficaram fora da seleção.
+          {review.divergent > 0 && <p className="text-slate-200">
+            {review.divergent} posições têm registos incompatíveis entre ficheiros e ficaram de fora.
           </p>}
-          {review.conflicts.map(conflict => <fieldset key={conflict.key} className="space-y-2 rounded-xl border border-amber-600/60 p-4">
-            <legend className="px-1 font-semibold">{conflict.entry.row.group} · {conflict.entry.row.subject} · {conflict.entry.row.date} às {conflict.entry.row.start}</legend>
-            <p>Já existe uma aula com dados diferentes nesta posição.</p>
-            <p><strong>Diário</strong> {conflict.current.summary || 'Sem sumário'}</p>
-            <p><strong>PDF</strong> {conflict.entry.row.summary || 'Sem sumário'}</p>
-            {(['keep', 'official'] as const).map(choice => <label key={choice} className="flex gap-2">
-              <input type="radio" name={conflict.key} checked={choices[conflict.key] === choice}
-                onChange={() => setChoices(previous => ({ ...previous, [conflict.key]: choice }))} />
-              {choice === 'keep' ? 'Manter o Diário' : 'Usar o registo oficial'}
-            </label>)}
-          </fieldset>)}
+          {!total && <p className="text-slate-300">Sem alterações selecionadas. Pode rever os dias assinalados ou entrar no Diário.</p>}
+          {review.entries.some(e => e.rosterIssue) && <p className="text-slate-300">Pode corrigir os dados dos alunos e voltar a importar os mesmos livros nas Definições.</p>}
           <button type="button" className={primary} disabled={!canSave || Boolean(working)} onClick={() => void save()}>
-            Guardar histórico e abrir o Diário
+            Guardar histórico e abrir o Diário ({total})
           </button>
         </div>}
         <div className="space-y-2 border-t border-slate-800 pt-4">
-          <p className="text-sm text-slate-300">Ao avançar sem importar, as aulas anteriores ficam por preencher.</p>
+          <p className="text-sm text-slate-300">Sem o histórico, as contagens podem estar incompletas. Pode retomar a importação nas Definições.</p>
           <button type="button" className={secondary} disabled={Boolean(working)} onClick={() => void run('A abrir o Diário…', async () => {
             await deferGiaeHistory(academicYearId)
             await onDone()
           })}>
-            Compreendi. Entrar no Diário sem importar
+            {loaded ? 'Entrar no Diário sem gravar' : 'Compreendi. Entrar no Diário sem importar'}
           </button>
         </div>
       </section>

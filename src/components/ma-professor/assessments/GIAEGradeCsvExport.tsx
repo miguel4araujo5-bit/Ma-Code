@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { downloadBlob } from '../../../lib/maPdf/fileUtils'
 import type { AssessmentWorkspaceSnapshot } from './assessmentWorkspaceRepository'
 import { buildGIAEGradeCsvExport } from './giaeGradeCsvModel'
+import { confirmUfcdGradeExport } from './ufcdGradeReview'
 
 export default function GIAEGradeCsvExport({ snapshot, disabled, hasUnsavedChanges }: {
   snapshot: AssessmentWorkspaceSnapshot
@@ -15,6 +16,7 @@ export default function GIAEGradeCsvExport({ snapshot, disabled, hasUnsavedChang
   function download() {
     if (disabled || prepared.rows.length === 0) return
     try {
+      if (!confirmUfcdGradeExport(snapshot, new Set(prepared.rows.map(row => row.studentId)))) return
       downloadBlob(new Blob([prepared.csv], { type: 'text/csv;charset=utf-8' }), prepared.fileName)
       setError('')
     } catch (currentError) {

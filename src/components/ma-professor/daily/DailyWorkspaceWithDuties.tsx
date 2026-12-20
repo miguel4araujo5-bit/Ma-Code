@@ -202,6 +202,11 @@ export default function DailyWorkspaceWithDuties({
     await handleSaved()
   })
 
+  function selectLesson(date: ISODate, lessonId: EntityId) {
+    setActiveDate(date)
+    setActiveLessonId(lessonId)
+  }
+
   return (
     <div className="ma-professor-unified-daily bg-slate-950">
       {lessonActions.dialog}
@@ -240,17 +245,7 @@ export default function DailyWorkspaceWithDuties({
             )
           }
         }
-        onSelectLesson={(
-          nextDate,
-          lessonId
-        ) => {
-          setActiveDate(
-            nextDate
-          )
-          setActiveLessonId(
-            lessonId
-          )
-        }}
+        onSelectLesson={selectLesson}
         onSaved={
           handleSaved
         }
@@ -290,6 +285,7 @@ export default function DailyWorkspaceWithDuties({
         onOpenBackup={
           onOpenBackup
         }
+        onNavigateToLesson={selectLesson}
         onHistoryNavigate={
           handleHistoryNavigate
         }

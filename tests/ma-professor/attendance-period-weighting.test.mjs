@@ -262,7 +262,7 @@ test(
     )
     assert.match(
       repositorySource,
-      /synchronizeRecoveriesForModule[\s\S]*learningRecoveries[\s\S]*'teachingAssignmentId'[\s\S]*module\.teachingAssignmentId/
+      /synchronizeRecoveriesForModule[\s\S]*learningRecoveries[\s\S]*\.where\('moduleId'\)\.equals\(moduleId\)/
     )
   }
 )

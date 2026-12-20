@@ -1,176 +1,139 @@
-import { maProfessorDb, openMAProfessorDatabase } from '../../db'
+import { maProfessorDb as db, openMAProfessorDatabase } from '../../db'
+import { runWithDatabaseHistory } from '../../history/databaseHistory'
+import { markDashboardDataDirty } from '../../dashboard/dashboardRefreshSignal'
+import { todayISO } from '../../lessons/ufcdProgress'
+import { attendanceRepository } from '../../attendance/attendanceRepository'
+import { isStudentMemberOnDate } from '../../students/studentMembership'
 import type { Lesson, LessonAttendance } from '../../types'
 import type { HistoryEntry } from './giaeHistory'
+import { reconcileHistory, selectedChanges, selectUniqueHistoryEntries, type HistoryChoices } from './reconcileHistory'
 
-export type HistoryChoice = 'keep' | 'official'
-export type HistoryConflict = { key: string; current: Lesson; entry: HistoryEntry; version: string }
+const changed = 'Os dados mudaram desde a revisão. Volte a selecionar os livros de ponto para atualizar a comparação.'
 
-function keyOf(lesson: Pick<Lesson, 'teachingAssignmentId' | 'date' | 'startTime'>) {
-  return JSON.stringify([lesson.teachingAssignmentId, lesson.date, lesson.startTime])
-}
-
-function marksSignature(marks: Array<Pick<LessonAttendance, 'studentId' | 'status' | 'code'>>) {
-  return JSON.stringify(marks.filter(mark => mark.status === 'absent').map(mark => [mark.studentId, mark.code]).sort())
-}
-
-function versionOf(lesson: Lesson, marks: LessonAttendance[]) {
-  return JSON.stringify([lesson, marksSignature(marks)])
-}
-
-export function selectUniqueHistoryEntries(entries: HistoryEntry[]) {
-  const unique = new Map<string, HistoryEntry>()
-  const divergent = new Set<string>()
+async function inspect(yearId: string, input: HistoryEntry[]) {
+  const { entries, divergent } = selectUniqueHistoryEntries(input)
+  const [year, assignments, groups, subjects, modules, slots, students, lessons] = await Promise.all([
+    db.academicYears.get(yearId), db.teachingAssignments.where('academicYearId').equals(yearId).toArray(),
+    db.groups.where('academicYearId').equals(yearId).toArray(), db.subjects.where('academicYearId').equals(yearId).toArray(),
+    db.modules.where('academicYearId').equals(yearId).toArray(), db.weeklyScheduleSlots.where('academicYearId').equals(yearId).toArray(),
+    db.students.where('academicYearId').equals(yearId).toArray(), db.lessons.where('academicYearId').equals(yearId).toArray()
+  ])
+  if (!year?.active) throw new Error(changed)
+  const today = todayISO()
   for (const entry of entries) {
-    const key = keyOf(entry.lesson)
-    const previous = unique.get(key)
-    if (!previous) unique.set(key, entry)
-    else if (JSON.stringify(previous.lesson) !== JSON.stringify(entry.lesson) ||
-      marksSignature(previous.attendance) !== marksSignature(entry.attendance)) divergent.add(key)
+    const data = entry.lesson
+    const assignment = assignments.find(a => a.id === data.teachingAssignmentId)
+    if (data.academicYearId !== yearId || data.date < year.startDate || data.date > year.endDate || data.date >= today ||
+        !assignment?.active || assignment.groupId !== entry.groupId || assignment.subjectId !== entry.subjectId ||
+        !groups.some(g => g.id === entry.groupId && g.active && g.educationType !== 'regular') ||
+        !subjects.some(s => s.id === entry.subjectId && s.active) ||
+        !modules.some(m => m.id === data.moduleId && m.active && m.teachingAssignmentId === assignment.id) ||
+        entry.attendance.some(mark => !students.some(s => s.id === mark.studentId && s.groupId === entry.groupId &&
+          isStudentMemberOnDate(s, data.date) && (!s.processNumber ||
+            entry.row.attendance.some(a => a.process === s.processNumber?.trim() && a.code === mark.code))))) {
+      throw new Error(changed)
+    }
   }
-  return { entries: [...unique].filter(([key]) => !divergent.has(key)).map(([, entry]) => entry), divergent: divergent.size }
+  const dates = new Set(entries.map(e => e.lesson.date))
+  const ids = lessons.filter(l => dates.has(l.date)).map(l => l.id)
+  const [attendance, assessments, suggestions, items] = await Promise.all([
+    db.lessonAttendance.where('lessonId').anyOf(ids).toArray(),
+    db.lessonAssessments.where('lessonId').anyOf(ids).toArray(),
+    db.summarySuggestions.where('lessonId').anyOf(ids).toArray(),
+    db.planificationItems.where('usedLessonId').anyOf(ids).toArray()
+  ])
+  const otherLinks = new Set([...suggestions.map(s => s.lessonId), ...items.map(item => item.usedLessonId ?? '')])
+  const blocks = reconcileHistory(entries, lessons, slots, new Map(assignments.map(a => [a.id, a.groupId])),
+    attendance, assessments.map(a => a.lessonId), otherLinks)
+  // RAM only. Recompute inside the write transaction, including links, present marks and new occupants.
+  const version = JSON.stringify([year, assignments, groups, subjects, modules, slots, students, blocks,
+    assessments.map(a => [a.id, a.updatedAt]), [...otherLinks], divergent])
+  return { blocks, version, divergent, entries }
 }
 
-async function inspect(academicYearId: string, entries: HistoryEntry[]) {
-  const lessons = await maProfessorDb.lessons.where('academicYearId').equals(academicYearId).toArray()
-  const indexed = new Map<string, Lesson[]>()
-  for (const lesson of lessons) {
-    const key = keyOf(lesson)
-    indexed.set(key, [...(indexed.get(key) ?? []), lesson])
-  }
-  return Promise.all(entries.map(async entry => {
-    const key = keyOf(entry.lesson)
-    const matches = indexed.get(key) ?? []
-    const [lesson] = matches
-    const [marks, assessments] = lesson
-      ? await Promise.all([
-        maProfessorDb.lessonAttendance.where('lessonId').equals(lesson.id).toArray(),
-        maProfessorDb.lessonAssessments.where('lessonId').equals(lesson.id).count()
-      ])
-      : [[], 0] as const
-    const existingMarks = [...marks]
-    const unchanged = lesson && lesson.summary.trim() === entry.lesson.summary.trim() &&
-      lesson.moduleId === entry.lesson.moduleId && lesson.endTime === entry.lesson.endTime &&
-      lesson.status === entry.lesson.status && lesson.giaeStatus === entry.lesson.giaeStatus &&
-      lesson.officialLessonNumber === entry.lesson.officialLessonNumber &&
-      lesson.countTowardProgress === entry.lesson.countTowardProgress &&
-      lesson.periodCount === entry.lesson.periodCount && marksSignature(existingMarks) === marksSignature(entry.attendance)
-    const hasConflict = lesson && !unchanged && (
-      lesson.status !== 'planned' || lesson.giaeStatus === 'submitted' || Boolean(lesson.summary || lesson.notes ||
-        lesson.plannedActivity || lesson.planificationItemIds.length || assessments || existingMarks.length || lesson.anticipation)
-    )
-    const conflict = hasConflict
-      ? { key, current: lesson, entry, version: versionOf(lesson, existingMarks) }
-      : null
-    return { key, lesson, entry, marks: existingMarks, unchanged, conflict, ambiguous: matches.length > 1 }
-  }))
-}
-
-export async function reviewGiaeHistory(academicYearId: string, entries: HistoryEntry[]) {
+export async function reviewGiaeHistory(yearId: string, entries: HistoryEntry[]) {
   await openMAProfessorDatabase()
-  const rows = await inspect(academicYearId, entries)
-  return {
-    conflicts: rows.flatMap(row => row.conflict && !row.ambiguous ? [row.conflict] : []),
-    ambiguous: rows.filter(row => row.ambiguous).length
-  }
+  return db.transaction('r', db.tables, () => inspect(yearId, entries))
 }
 
-export async function deferGiaeHistory(academicYearId: string) {
+async function finishOffer(yearId: string, next: 'deferred' | 'completed') {
   await openMAProfessorDatabase()
-  await maProfessorDb.transaction('rw', maProfessorDb.academicYears, async () => {
-    const year = await maProfessorDb.academicYears.get(academicYearId)
-    if (year?.giaeHistoryImport === 'pending') {
-      await maProfessorDb.academicYears.update(academicYearId, { giaeHistoryImport: 'deferred', updatedAt: new Date().toISOString() })
+  await db.transaction('rw', db.academicYears, async () => {
+    const year = await db.academicYears.get(yearId)
+    if (year?.active && year.giaeHistoryImport === 'pending') {
+      await db.academicYears.update(yearId, { giaeHistoryImport: next, updatedAt: new Date().toISOString() })
     }
   })
 }
+export const deferGiaeHistory = (yearId: string) => finishOffer(yearId, 'deferred')
+export const closeGiaeHistoryOffer = (yearId: string) => finishOffer(yearId, 'completed')
 
-export async function closeGiaeHistoryOffer(academicYearId: string) {
+export async function saveGiaeHistory(yearId: string, input: HistoryEntry[], version: string, choices: HistoryChoices) {
   await openMAProfessorDatabase()
-  await maProfessorDb.transaction('rw', maProfessorDb.academicYears, async () => {
-    const year = await maProfessorDb.academicYears.get(academicYearId)
-    if (year?.giaeHistoryImport === 'pending') {
-      await maProfessorDb.academicYears.update(academicYearId, { giaeHistoryImport: 'completed', updatedAt: new Date().toISOString() })
-    }
-  })
-}
-
-export async function saveGiaeHistory(
-  academicYearId: string,
-  entries: HistoryEntry[],
-  choices: Record<string, { choice: HistoryChoice; version: string }>
-) {
-  await openMAProfessorDatabase()
-  return maProfessorDb.transaction('rw', [
-    maProfessorDb.academicYears, maProfessorDb.lessons, maProfessorDb.lessonAttendance,
-    maProfessorDb.lessonAssessments, maProfessorDb.modules, maProfessorDb.students, maProfessorDb.teachingAssignments,
-    maProfessorDb.weeklyScheduleSlots, maProfessorDb.groups, maProfessorDb.subjects
-  ], async () => {
-    const year = await maProfessorDb.academicYears.get(academicYearId)
-    if (!year?.active || !['pending', 'deferred'].includes(year.giaeHistoryImport ?? '')) {
-      throw new Error('O estado da importação mudou. Reabra o Diário para atualizar a página.')
-    }
-    const rows = await inspect(academicYearId, entries)
+  const result = await runWithDatabaseHistory('Importar histórico do GIAE', {
+    workspace: 'daily', academicYearId: yearId, date: todayISO()
+  }, async () => {
+    const review = await inspect(yearId, input)
+    if (review.version !== version) throw new Error(changed)
     const now = new Date().toISOString()
-    const localToday = [new Date().getFullYear(), new Date().getMonth() + 1, new Date().getDate()]
-      .map((part, i) => String(part).padStart(i === 0 ? 4 : 2, '0')).join('-')
-    let saved = 0
-    for (const { key, lesson, entry, marks, unchanged, conflict, ambiguous } of rows) {
-      if (unchanged || ambiguous) continue
-      const choice = choices[key]
-      if (conflict && (!choice || conflict.version !== choice.version)) {
-        throw new Error('Há aulas que mudaram desde a revisão. Volte a comparar os registos antes de guardar.')
-      }
-      if (choice?.choice === 'keep') continue
-      const data = entry.lesson
-      if (data.academicYearId !== academicYearId || data.date < year.startDate || data.date > year.endDate || data.date >= localToday) {
-        throw new Error('O PDF contém uma data fora do histórico deste ano letivo.')
-      }
-      const [unit, assignment, slot] = await Promise.all([
-        maProfessorDb.modules.get(data.moduleId),
-        maProfessorDb.teachingAssignments.get(data.teachingAssignmentId),
-        data.scheduleSlotId ? maProfessorDb.weeklyScheduleSlots.get(data.scheduleSlotId) : undefined
-      ])
-      const [group, subject] = await Promise.all([
-        assignment ? maProfessorDb.groups.get(assignment.groupId) : undefined,
-        assignment ? maProfessorDb.subjects.get(assignment.subjectId) : undefined
-      ])
-      if (unit?.teachingAssignmentId !== data.teachingAssignmentId || !unit?.active ||
-        assignment?.academicYearId !== academicYearId || !assignment.active || !group?.active ||
-        group.educationType === 'regular' || !subject?.active ||
-        (data.scheduleSlotId && (!slot?.active || slot.teachingAssignmentId !== data.teachingAssignmentId ||
-          slot.startTime !== data.startTime || slot.endTime !== data.endTime))) {
-        throw new Error('A configuração das aulas mudou. Carregue novamente os PDFs para atualizar a revisão.')
-      }
-      const target: Lesson = {
-        ...lesson, ...data,
-        plannedActivity: lesson?.plannedActivity ?? '', notes: lesson?.notes ?? '',
-        planificationItemIds: lesson?.planificationItemIds ?? [], summarySource: 'manual',
-        id: lesson?.id ?? crypto.randomUUID(),
-        // O PDF comprova a submissão, mas não fornece a sua data.
-        giaeSubmittedAt: data.giaeStatus === 'submitted' ? lesson?.giaeSubmittedAt ?? null : null,
-        createdAt: lesson?.createdAt ?? now, updatedAt: now
-      }
-      const importedByStudent = new Map(entry.attendance.map(mark => [mark.studentId, mark]))
-      const currentByStudent = new Map(marks.map(mark => [mark.studentId, mark]))
-      for (const mark of importedByStudent.values()) {
-        const student = await maProfessorDb.students.get(mark.studentId)
-        if (!student || student.academicYearId !== academicYearId || student.groupId !== assignment.groupId) {
-          throw new Error('A lista de alunos mudou. Carregue novamente os PDFs para atualizar a revisão.')
+    const targets: Lesson[] = []
+    const marks: LessonAttendance[] = []
+    for (const block of review.blocks) {
+      for (const plan of block.plans) {
+        const change = selectedChanges(block, plan, choices)
+        if (!change.write) continue
+        const { entry, current, source } = plan
+        const data = entry.lesson
+        const target: Lesson = current ? { ...current } : {
+          ...data, id: crypto.randomUUID(), createdAt: now, updatedAt: now,
+          plannedActivity: '', notes: '', planificationItemIds: [], summarySource: 'manual', giaeSubmittedAt: null,
+          origin: source ? 'scheduled' : 'extra', scheduleSlotId: source?.id ?? null
         }
-        const current = currentByStudent.get(mark.studentId)
-        await maProfessorDb.lessonAttendance.put({
-          id: current?.id ?? crypto.randomUUID(), lessonId: target.id, ...mark,
-          note: current?.note ?? '', createdAt: current?.createdAt ?? now, updatedAt: now
-        })
+        // Keep the original occurrence reserved so a later schedule refresh cannot recreate it.
+        const position = current ?? source
+        if (plan.moved && position && target.origin === 'scheduled') {
+          target.scheduleOriginalPosition ??= { date: data.date, startTime: position.startTime }
+        }
+        target.startTime = data.startTime
+        target.endTime = data.endTime
+        if (plan.pristine) {
+          target.moduleId = data.moduleId
+          target.periodCount = data.periodCount
+        }
+        if (change.text) {
+          target.summary = data.summary
+          target.summarySource = 'manual'
+        }
+        if (change.status) {
+          target.status = data.status
+          target.giaeStatus = data.giaeStatus
+          target.countTowardProgress = data.countTowardProgress
+          target.giaeLessonNumber = data.giaeLessonNumber ?? current?.giaeLessonNumber ?? null
+          target.giaeSubmittedAt = data.giaeStatus === 'submitted' ? current?.giaeSubmittedAt ?? null : null
+          if (data.status === 'taught' && current?.status === 'cancelled') {
+            target.nonRealizationReason = null
+            target.nonRealizationDetails = ''
+          }
+        }
+        target.updatedAt = now
+        targets.push(target)
+        for (const { mark, current: prior } of change.marks) {
+          marks.push({ ...prior, ...mark, id: prior?.id ?? crypto.randomUUID(), lessonId: target.id,
+            note: prior?.note ?? '', createdAt: prior?.createdAt ?? now, updatedAt: now, absenceRecordedAt: now })
+        }
       }
-      if (!entry.rosterIssue) {
-        await maProfessorDb.lessonAttendance.bulkDelete(marks.filter(mark =>
-          mark.status === 'absent' && !importedByStudent.has(mark.studentId)).map(mark => mark.id))
-      }
-      await maProfessorDb.lessons.put(target)
-      saved++
     }
-    await maProfessorDb.academicYears.update(academicYearId, { giaeHistoryImport: 'completed', updatedAt: now })
-    return saved
+    if (targets.length) {
+      await db.lessons.bulkPut(targets)
+      if (marks.length) await db.lessonAttendance.bulkPut(marks)
+      await attendanceRepository.reconcileSubmittedAbsences(targets)
+    }
+    const year = await db.academicYears.get(yearId)
+    if (year?.giaeHistoryImport === 'pending' || year?.giaeHistoryImport === 'deferred') {
+      await db.academicYears.update(yearId, { giaeHistoryImport: 'completed', updatedAt: now })
+    }
+    return { saved: targets.length, absences: marks.length }
   })
+  markDashboardDataDirty()
+  return result
 }

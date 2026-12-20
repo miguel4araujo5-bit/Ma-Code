@@ -108,3 +108,54 @@ test('multi-period numbering skips blocked/excluded lessons and ignores another 
   assert.equal(api.getLessonNumbering(current, rows).lessonNumber, '3–4')
   assert.equal(api.getLessonNumbering({ ...current, giaeStatus: 'submitted' }, rows).lessonNumberConfirmed, true)
 })
+
+test('the submission notice targets the latest previous pending lesson that has ended', () => {
+  const now = new Date(2026, 9, 21, 12)
+  const current = lesson('current', '2026-10-24')
+  const older = lesson('older', '2026-10-20')
+  const ended = lesson('ended', '2026-10-21', { startTime: '11:00', endTime: '12:00' })
+  const rows = [
+    lesson('future', '2026-10-23'),
+    lesson('coming-up', '2026-10-21'),
+    lesson('in-progress', '2026-10-21', { startTime: '11:30', endTime: '12:30' }),
+    lesson('submitted', '2026-10-21', { startTime: '11:05', endTime: '11:55', giaeStatus: 'submitted' }),
+    lesson('blocked', '2026-10-21', { startTime: '11:10', endTime: '11:55', status: 'cancelled' }),
+    lesson('excluded', '2026-10-21', { startTime: '11:15', endTime: '11:55', countTowardProgress: false }),
+    lesson('other-assignment', '2026-10-21', { startTime: '11:20', endTime: '11:55', teachingAssignmentId: 'other' }),
+    lesson('other-year', '2026-10-21', { startTime: '11:25', endTime: '11:55', academicYearId: 'other' }),
+    ended,
+    older
+  ]
+
+  assert.deepEqual(api.getLessonNumbering(current, rows, now), {
+    lessonNumber: '7',
+    lessonNumberConfirmed: false,
+    previousUnsubmittedLesson: { id: ended.id, date: ended.date },
+    possibleGIAELessonNumber: null
+  })
+  assert.deepEqual(api.getLessonNumbering(ended, rows, now).previousUnsubmittedLesson, { id: older.id, date: older.date })
+  const allPastSubmitted = rows.map(row => [ended.id, older.id].includes(row.id) ? { ...row, giaeStatus: 'submitted' } : row)
+  assert.equal(api.getLessonNumbering(current, allPastSubmitted, now).previousUnsubmittedLesson, null)
+})
+
+test('a saved GIAE number on a blocked lesson supplies a tentative number for later lessons only', () => {
+  const delivered = lesson('delivered', '2026-09-01', { periodCount: 2, giaeStatus: 'submitted' })
+  const reference = lesson('visit', '2026-09-02', { status: 'cancelled', countTowardProgress: false, giaeLessonNumber: 3 })
+  const excluded = lesson('excluded', '2026-09-03', { status: 'cancelled', countTowardProgress: false })
+  const following = lesson('following', '2026-09-04', { periodCount: 2 })
+  const unrelated = lesson('unrelated', '2026-09-05', { teachingAssignmentId: 'other', giaeLessonNumber: 80 })
+  const current = lesson('current', '2026-09-06', { periodCount: 2 })
+  const future = lesson('future', '2026-09-07', { giaeLessonNumber: 90 })
+  const rows = [following, future, unrelated, reference, delivered, excluded]
+
+  const numbering = api.getLessonNumbering(current, rows)
+  assert.equal(numbering.lessonNumber, '5–6')
+  assert.equal(numbering.possibleGIAELessonNumber, '6–7')
+  assert.equal(api.getLessonNumbering(reference, rows).lessonNumber, null)
+  assert.equal(api.getLessonNumbering({ ...current, giaeLessonNumber: 10 }, rows).possibleGIAELessonNumber, null)
+  assert.equal(api.getLessonNumbering(current, rows.filter(row => row !== reference)).possibleGIAELessonNumber, null)
+  assert.equal(api.getLessonNumbering(current, rows.map(row =>
+    row === following ? { ...row, giaeLessonNumber: 3 } : row
+  )).possibleGIAELessonNumber, null, 'A later reference takes precedence and an identical number needs no note.')
+  assert.equal(api.buildUfcdModuleProgress(modules, rows)[0].periodsTaught, 2)
+})

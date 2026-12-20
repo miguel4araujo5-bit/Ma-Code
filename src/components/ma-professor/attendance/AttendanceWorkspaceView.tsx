@@ -1267,6 +1267,13 @@ export default function AttendanceWorkspaceView({
                               <label>
                                 <FieldLabel>Nota da recuperação (0–20)</FieldLabel>
                                 <input type="number" min="0" max="20" step="0.01" className={fieldClass} value={draft.recoveryGrade} disabled={busy} onChange={event => updateDraft(row.student.id, { recoveryGrade: event.target.value })} />
+                                {!regularEducation && recovery?.status === 'completed' && recovery.recoveryGrade != null && !Number.isInteger(recovery.recoveryGrade) ? (
+                                  <span className="mt-1 block text-xs text-slate-400">
+                                    {recovery.confirmedRecoveryFinalGrade === undefined
+                                      ? 'Volte a guardar a recuperação para confirmar o arredondamento da classificação final.'
+                                      : `Classificação final confirmada: ${recovery.confirmedRecoveryFinalGrade} valores.`}
+                                  </span>
+                                ) : null}
                               </label>
                               <fieldset className="lg:col-span-2">
                                 <legend className="mb-2 text-xs font-bold text-slate-300">Faltas a remover ao concluir</legend>

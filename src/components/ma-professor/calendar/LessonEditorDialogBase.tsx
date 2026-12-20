@@ -1,4 +1,6 @@
 import { extraLessonRepository } from './extraLessonRepository'
+import { parseGIAELessonNumber } from '../lessons/giaeLessonNumber'
+import { GIAELessonNumberField, LessonNumberLabel } from '../lessons/LessonNumberFields'
 import Dexie from 'dexie'
 import {
   type ChangeEvent,
@@ -66,6 +68,7 @@ interface LessonEditorFormState {
   endTime: string
   periodCount: string
   countTowardProgress: boolean
+  giaeLessonNumber?: string
   plannedActivity: string
   summary: string
   summarySource: SummarySource
@@ -196,6 +199,7 @@ function buildInitialForm(
     endTime: initialPosition?.endTime ?? lesson.endTime,
     periodCount: String(lesson.periodCount),
     countTowardProgress: lesson.countTowardProgress,
+    giaeLessonNumber: lesson.giaeLessonNumber?.toString(),
     plannedActivity: lesson.plannedActivity,
     summary: lesson.summary,
     summarySource: lesson.summarySource,
@@ -353,6 +357,7 @@ export default function LessonEditorDialog({
     useRef<DailyLessonAssessmentSectionHandle>(null)
 
   const lesson = context.lessonRow.lesson
+  const previousUnsubmittedLesson = context.previousUnsubmittedLesson
 
   const subjectLabel =
     context.lessonRow.subject.shortName.trim() ||
@@ -702,6 +707,7 @@ export default function LessonEditorDialog({
                 form.status === 'cancelled'
                   ? false
                   : form.countTowardProgress,
+              giaeLessonNumber: parseGIAELessonNumber(form.giaeLessonNumber),
               plannedActivity: form.plannedActivity,
               summary: form.summary,
               summarySource: form.summarySource,
@@ -1222,6 +1228,11 @@ export default function LessonEditorDialog({
                       </span>
                     </span>
                   </label>
+                  <GIAELessonNumberField
+                    value={form.giaeLessonNumber}
+                    disabled={saving}
+                    onChange={value => updateForm('giaeLessonNumber', value)}
+                  />
                 </section>
 
                 <section className="grid gap-5 lg:grid-cols-2 xl:grid-cols-1 2xl:grid-cols-2">
@@ -1454,8 +1465,22 @@ export default function LessonEditorDialog({
                       Submetida no programa oficial
                     </button>
                   </div>
-                  {context.lessonNumber ? <p className={`mt-2 text-xs ${context.lessonNumberConfirmed ? 'text-emerald-300' : 'text-slate-400'}`}>Lição {context.lessonNumber}{context.lessonNumberConfirmed ? '' : ' · prevista'}</p> : null}
-                  {context.hasUnsubmittedLessons ? <p className="mt-2 text-xs text-amber-300">Há lições por submeter.</p> : null}
+                  <LessonNumberLabel
+                    lessonNumber={context.lessonNumber}
+                    confirmed={context.lessonNumberConfirmed}
+                    giaeLessonNumber={lesson.giaeLessonNumber}
+                    possibleGIAELessonNumber={context.possibleGIAELessonNumber}
+                  />
+                  {previousUnsubmittedLesson ? (
+                    <button
+                      type="button"
+                      className="mt-2 block text-xs text-amber-300 underline underline-offset-2 disabled:opacity-50"
+                      disabled={saving}
+                      onClick={() => void onOpenLesson(previousUnsubmittedLesson.id)}
+                    >
+                      Há lições por submeter.
+                    </button>
+                  ) : null}
                 </section>
               </div>
 

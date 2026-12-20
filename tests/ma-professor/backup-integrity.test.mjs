@@ -43,8 +43,13 @@ const validationSource = await readFile(
   'utf8'
 )
 
-const validationUrl =
-  transpile(validationSource)
+const giaeLessonNumberUrl = transpile(await readFile(
+  new URL('../../src/components/ma-professor/lessons/giaeLessonNumber.ts', import.meta.url),
+  'utf8'
+))
+const validationUrl = transpile(
+  validationSource.replace("'../lessons/giaeLessonNumber'", `'${giaeLessonNumberUrl}'`)
+)
 
 const repositorySource = await readFile(
   new URL(

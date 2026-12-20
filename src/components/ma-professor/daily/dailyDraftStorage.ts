@@ -27,6 +27,7 @@ export interface MAProfessorDailyDraftLesson {
   endTime: string
   periodCount: string
   countTowardProgress: boolean
+  giaeLessonNumber?: string
   plannedActivity: string
   summary: string
   summarySource:
@@ -415,6 +416,7 @@ function isDraftLesson(
     ) &&
     typeof lesson.countTowardProgress ===
       'boolean' &&
+    (lesson.giaeLessonNumber === undefined || isString(lesson.giaeLessonNumber)) &&
     isString(
       lesson.plannedActivity
     ) &&

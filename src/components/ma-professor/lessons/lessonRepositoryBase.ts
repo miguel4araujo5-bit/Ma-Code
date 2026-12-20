@@ -1,3 +1,5 @@
+import { assertGIAELessonNumber } from './giaeLessonNumber'
+
 import {
   maProfessorDb,
   openMAProfessorDatabase
@@ -54,6 +56,7 @@ export interface LessonChanges {
   endTime?: LocalTime
   periodCount?: number
   countTowardProgress?: boolean
+  giaeLessonNumber?: Lesson['giaeLessonNumber']
   plannedActivity?: string
   summary?: string
   summarySource?: SummarySource
@@ -1150,6 +1153,10 @@ function assertLessonFields(
     lesson.periodCount,
     'O número de tempos'
   )
+
+  if (lesson.giaeLessonNumber != null) {
+    assertGIAELessonNumber(lesson.giaeLessonNumber)
+  }
 
   if (
     lesson.status ===

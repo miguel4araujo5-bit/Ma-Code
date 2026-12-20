@@ -284,7 +284,7 @@ export interface Lesson extends AuditFields {
   planificationItemIds: EntityId[]
   giaeStatus: GIAEStatus
   giaeSubmittedAt: ISODateTime | null
-  officialLessonNumber?: string
+  giaeLessonNumber?: number | null
   notes: string
 }
 
@@ -309,6 +309,7 @@ export interface LessonAttendance extends AuditFields {
   lessonId: EntityId
   studentId: EntityId
   status: AttendanceStatus
+  absenceRecordedAt?: ISODateTime
   code: string
   note: string
 }
@@ -395,7 +396,9 @@ export interface LearningRecovery extends AuditFields {
   teacherTouchedAt?: ISODateTime | null
   recoveryDate?: ISODate | null
   recoveryGrade?: Score | null
+  confirmedRecoveryFinalGrade?: Score
   selectedAbsenceIds?: EntityId[]
+  remainingAbsenceIdsAtCompletion?: EntityId[]
   removedAbsences?: { attendanceId: EntityId; lessonId: EntityId; date: ISODate; periods: number }[]
 }
 

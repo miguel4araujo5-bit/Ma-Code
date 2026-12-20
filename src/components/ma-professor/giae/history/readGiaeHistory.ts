@@ -1,8 +1,6 @@
-import { getDocument, GlobalWorkerOptions } from 'pdfjs-dist'
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
 import type { HistoryBook, HistoryRow } from './giaeHistory'
 
-GlobalWorkerOptions.workerSrc = workerUrl
 
 type PositionedText = { text: string; x: number; y: number }
 const TEACHER_CODE = /\((f\d+)\)/i
@@ -73,6 +71,13 @@ export async function readGiaeHistory(file: File): Promise<HistoryBook> {
   const buffer = await file.arrayBuffer()
   const message = await crypto.subtle.digest('SHA-256', buffer)
   const hash = Array.from(new Uint8Array(message), part => part.toString(16).padStart(2, '0')).join('')
+  if (/\.xlsx$/i.test(file.name)) {
+    const { readGiaeExcel } = await import('./readGiaeExcel')
+    return { name: file.name, hash, ...readGiaeExcel(buffer) }
+  }
+  if (!/\.pdf$/i.test(file.name)) throw new Error('Selecione um ficheiro Excel (.xlsx) ou PDF.')
+  const { getDocument, GlobalWorkerOptions } = await import('pdfjs-dist')
+  GlobalWorkerOptions.workerSrc = workerUrl
   const task = getDocument({ data: new Uint8Array(buffer) })
   try {
     const pdf = await task.promise

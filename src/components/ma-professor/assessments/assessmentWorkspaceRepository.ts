@@ -2,6 +2,7 @@ import {
   maProfessorDb,
   openMAProfessorDatabase
 } from '../db'
+import { sortLearningRecoveryAttempts } from '../attendance/learningRecoveryAttempts'
 import { runWithDatabaseHistory } from '../history/databaseHistory'
 import { loadFinalGradeRounding } from '../settings/absenceGradeSettingsRepository'
 
@@ -156,9 +157,11 @@ export class AssessmentWorkspaceRepository extends AssessmentWorkspaceRepository
     const studentRows = snapshot.studentRows.map(row => {
       const history = recoveries.filter(recovery => recovery.studentId === row.student.id && (recovery.status !== 'completed' || row.assessmentProfile !== 'acs' || !row.student.acsEnabledAt || recovery.createdAt >= row.student.acsEnabledAt))
       const pending = history.some(recovery => recovery.status !== 'completed')
-      const completed = history.filter(recovery => recovery.status === 'completed' && recovery.recoveryGrade != null).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt))[0]
+      const completed = sortLearningRecoveryAttempts(
+        history.filter(recovery => recovery.status === 'completed' && recovery.recoveryGrade != null)
+      ).pop()
       if (!pending && !completed) return row
-      const grade = pending ? null : completed.recoveryGrade!
+      const grade = pending ? null : completed?.confirmedRecoveryFinalGrade ?? completed?.recoveryGrade ?? null
       return { ...row, recoveryPending: pending, gradeSummary: { ...row.gradeSummary, suggestedGrade: grade, confirmedFinalGrade: grade }, finalGradeRecord: pending ? null : row.finalGradeRecord }
     })
     const averages = studentRows.flatMap(row => row.gradeSummary.provisionalAverage == null ? [] : [row.gradeSummary.provisionalAverage])

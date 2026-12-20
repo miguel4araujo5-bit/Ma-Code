@@ -12,9 +12,7 @@ export interface UfcdModuleProgress {
   completionPercent: number
 }
 
-export function todayISO(): ISODate {
-  const date = new Date()
-
+export function todayISO(date = new Date()): ISODate {
   return [
     String(date.getFullYear()).padStart(4, '0'),
     String(date.getMonth() + 1).padStart(2, '0'),
@@ -184,17 +182,64 @@ export function buildUfcdModuleAllocation(modules: ModuleUnit[], lessons: Lesson
   }))
 }
 
-export function getLessonNumbering(lesson: Lesson, lessons: Lesson[]) {
-  const previous = lessons.filter(candidate => candidate.teachingAssignmentId === lesson.teachingAssignmentId && candidate.academicYearId === lesson.academicYearId && lessonOccursBefore(candidate, lesson))
-  const countable = previous.filter(lessonReservesUfcdPeriods).sort(compareLessonsChronologically)
-  const anchorIndex = countable.reduce((last, candidate, index) => candidate.officialLessonNumber ? index : last, -1)
-  const anchor = countable[anchorIndex]?.officialLessonNumber
-  const officialLast = anchor ? Number(anchor.match(/\d+$/)?.[0]) : 0
-  const first = (Number.isFinite(officialLast) ? officialLast : 0) +
-    countable.slice(anchorIndex + 1).reduce((sum, candidate) => sum + candidate.periodCount, 0) + 1
+function formatLessonNumber(first: number, periodCount: number) {
+  return periodCount > 1 ? `${first}–${first + periodCount - 1}` : String(first)
+}
+
+export function getLessonNumbering(lesson: Lesson, lessons: Lesson[], now = new Date()) {
+  const today = todayISO(now)
+  const currentTime = now.toTimeString().slice(0, 5)
+  let first = 1
+  let pending: Lesson | null = null
+  let reference: { lesson: Lesson; number: number } | null = null
+
+  const previousLessons = lessons.filter(candidate =>
+    candidate.teachingAssignmentId === lesson.teachingAssignmentId &&
+    candidate.academicYearId === lesson.academicYearId &&
+    lessonOccursBefore(candidate, lesson)
+  )
+  const reservesPeriods = lessonReservesUfcdPeriods(lesson)
+
+  for (const candidate of previousLessons) {
+    if (
+      reservesPeriods && lesson.giaeLessonNumber == null &&
+      candidate.giaeLessonNumber != null &&
+      (!reference || lessonOccursBefore(reference.lesson, candidate))
+    ) {
+      reference = { lesson: candidate, number: candidate.giaeLessonNumber }
+    }
+
+    if (!lessonReservesUfcdPeriods(candidate)) continue
+
+    first += candidate.periodCount
+
+    const hasEnded = candidate.date < today || (candidate.date === today && candidate.endTime <= currentTime)
+    if (hasEnded && candidate.giaeStatus !== 'submitted' && (!pending || lessonOccursBefore(pending, candidate))) {
+      pending = candidate
+    }
+  }
+
+  let possibleGIAELessonNumber: string | null = null
+  if (reference) {
+    const referenceLesson = reference.lesson
+    // A reference without local periods still identifies one number in the official sequence.
+    const referencePeriods = lessonReservesUfcdPeriods(referenceLesson) ? referenceLesson.periodCount : 1
+    let firstInGIAE = reference.number + referencePeriods
+    for (const candidate of previousLessons) {
+      if (lessonOccursBefore(referenceLesson, candidate) && lessonReservesUfcdPeriods(candidate)) {
+        firstInGIAE += candidate.periodCount
+      }
+    }
+
+    if (firstInGIAE !== first && Number.isSafeInteger(firstInGIAE + lesson.periodCount - 1)) {
+      possibleGIAELessonNumber = formatLessonNumber(firstInGIAE, lesson.periodCount)
+    }
+  }
+
   return {
-    lessonNumber: lessonReservesUfcdPeriods(lesson) ? (lesson.officialLessonNumber || (lesson.periodCount > 1 ? `${first}–${first + lesson.periodCount - 1}` : String(first))) : null,
-    lessonNumberConfirmed: lessonReservesUfcdPeriods(lesson) && lessonCountsTowardUfcdProgress(lesson),
-    hasUnsubmittedLessons: previous.some(candidate => lessonReservesUfcdPeriods(candidate) && candidate.giaeStatus !== 'submitted')
+    lessonNumber: reservesPeriods ? formatLessonNumber(first, lesson.periodCount) : null,
+    lessonNumberConfirmed: reservesPeriods && lessonCountsTowardUfcdProgress(lesson),
+    previousUnsubmittedLesson: pending ? { id: pending.id, date: pending.date } : null,
+    possibleGIAELessonNumber
   }
 }

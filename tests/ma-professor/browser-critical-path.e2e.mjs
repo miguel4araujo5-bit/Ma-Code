@@ -584,7 +584,10 @@ async function configureMinimumSetup(page) {
   })
   await openToday.waitFor({ state: 'visible' })
   await openToday.click()
-  // Opening Today finishes setup and generates lessons asynchronously.
+  // The first professional year has earlier lessons. Deferring must keep Today available.
+  await waitHeading(page, 'Está a começar a meio do ano?')
+  await page.getByRole('button', {name:'Compreendi. Entrar no Diário sem importar'}).click()
+  await page.getByRole('button', {name:'Importar histórico', exact:true}).waitFor({state:'visible'})
   await summaryEditor(page)
 }
 
@@ -671,7 +674,7 @@ const pageErrors = []
 try {
   await waitForVite(server)
 
-  browser = await chromium.launch({ headless: true })
+  browser = await chromium.launch({ headless: true, ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {}) })
   const context = await browser.newContext({
     locale: 'pt-PT',
     timezoneId: 'Europe/Lisbon'
@@ -1040,6 +1043,19 @@ try {
   assert.equal(blocked.lesson.summary, SUMMARY)
   assert.deepEqual(blocked.attendance, beforeBlock.attendance)
   assert.deepEqual(blocked.assessments, beforeBlock.assessments)
+
+  const officialNumberField = page.getByLabel('N.º de lição no GIAE', { exact: true })
+  assert.equal(await officialNumberField.count(), 0)
+  await page.getByRole('button', { name: 'Mais opções', exact: true }).click()
+  await officialNumberField.fill('93')
+  await page.getByRole('button', { name: 'Guardar aula', exact: true }).click()
+  await waitText(page, 'Lição 93 no programa oficial.')
+  const numberedBlock = await readBlockSnapshot()
+  assert.deepEqual(numberedBlock.lesson, {
+    ...blocked.lesson, giaeLessonNumber: 93, updatedAt: numberedBlock.lesson.updatedAt
+  })
+  assert.deepEqual(numberedBlock.attendance, blocked.attendance)
+  assert.deepEqual(numberedBlock.assessments, blocked.assessments)
   await dailyDate.fill('2026-09-22')
   await page.waitForFunction(() => {
     const input = document.querySelector('input[type="date"]')
@@ -1049,7 +1065,10 @@ try {
   await page.getByRole('button',{name:'Desbloquear Aula',exact:true}).click()
   await waitText(page, 'Aula desbloqueada. A previsão será recalculada.')
   const afterUnblock = await readBlockSnapshot()
-  assert.deepEqual({...afterUnblock.lesson,updatedAt:beforeBlock.lesson.updatedAt},beforeBlock.lesson)
+  assert.deepEqual(
+    { ...afterUnblock.lesson, updatedAt: beforeBlock.lesson.updatedAt },
+    { ...beforeBlock.lesson, giaeLessonNumber: 93 }
+  )
   assert.deepEqual(afterUnblock.attendance,beforeBlock.attendance)
   assert.deepEqual(afterUnblock.assessments,beforeBlock.assessments)
   assert.deepEqual(afterUnblock.items.map(item=>[item.id,item.status,item.usedLessonId]),beforeBlock.items.map(item=>[item.id,item.status,item.usedLessonId]))

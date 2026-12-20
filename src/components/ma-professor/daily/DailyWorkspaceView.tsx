@@ -4,11 +4,14 @@ import { canRestoreStudentAssessmentDraft } from '../assessments/assessmentProfi
 import { copyTextToClipboard } from './copyTextToClipboard';
 import { maProfessorDb } from '../db';
 import { lessonRepository } from '../lessons/lessonRepository';
+import { parseGIAELessonNumber } from '../lessons/giaeLessonNumber';
+import { GIAELessonNumberField, LessonNumberLabel } from '../lessons/LessonNumberFields';
 import PlanificationSummaryTextarea, {
     appendPlanificationSuggestion,
     getPlanificationSuggestionText
 } from '../calendar/PlanificationSummaryTextarea';
 import { getUfcdEmissionFingerprint } from '../assessments/ufcdCfpModel';
+import { confirmUfcdGradeExport } from '../assessments/ufcdGradeReview';
 import { exportUfcdFinalGradeExcel } from '../assessments/ufcdFinalGradeExcelExport';
 import { exportUfcdCfpPdf } from '../assessments/ufcdCfpPdfExport';
 import {
@@ -82,6 +85,7 @@ interface DailyWorkspaceViewProps {
     initialLessonId?: EntityId;
     onSaved?: () => void | Promise<void>;
     onOpenBackup?: () => void;
+    onNavigateToLesson?: (date: ISODate, lessonId: EntityId) => void;
     onHistoryNavigate?: (location: HistoryLocation) => void;
     onNavigationGuardChange?: (
         guard: (() => Promise<boolean>) | null
@@ -94,6 +98,7 @@ interface LessonFormState {
     endTime: string;
     periodCount: string;
     countTowardProgress: boolean;
+    giaeLessonNumber?: string;
     plannedActivity: string;
     summary: string;
     summarySource: SummarySource;
@@ -313,6 +318,7 @@ function buildLessonForm(
         ),
         countTowardProgress:
             lesson.countTowardProgress,
+        giaeLessonNumber: lesson.giaeLessonNumber?.toString(),
         plannedActivity:
             lesson.plannedActivity,
         summary: lesson.summary,
@@ -516,6 +522,7 @@ export default function DailyWorkspaceView({
     initialLessonId,
     onSaved,
     onOpenBackup,
+    onNavigateToLesson,
     onHistoryNavigate,
     onNavigationGuardChange
 }: DailyWorkspaceViewProps) {
@@ -1005,6 +1012,7 @@ export default function DailyWorkspaceView({
 
     const selectedLesson =
         workspace?.selectedLesson ?? null;
+    const previousUnsubmittedLesson = selectedLesson?.context.previousUnsubmittedLesson;
 
     const lessonRow =
         selectedLesson?.context
@@ -2118,6 +2126,7 @@ export default function DailyWorkspaceView({
                         countTowardProgress:
                             lessonForm
                                 .countTowardProgress,
+                        giaeLessonNumber: parseGIAELessonNumber(lessonForm.giaeLessonNumber),
                         plannedActivity:
                             lessonForm
                                 .plannedActivity,
@@ -2514,6 +2523,11 @@ export default function DailyWorkspaceView({
         }
 
         closeSecondaryPanels();
+
+        if (requestedLessonId && onNavigateToLesson) {
+            onNavigateToLesson(nextDate, requestedLessonId);
+            return;
+        }
 
         await loadDate(
             nextDate,
@@ -3598,6 +3612,7 @@ export default function DailyWorkspaceView({
                                           A avaliação foi alterada depois da última emissão. <button type="button" className="underline" disabled={saving} onClick={async () => {
                                             try {
                                               const snapshot = selectedLesson.assessmentOverview!;
+                                              if (!confirmUfcdGradeExport(snapshot)) return;
                                               if (snapshot.studentRows.some(row => row.recoveryPending) && !window.confirm('Existem alunos com avaliação pendente por recuperação. Esses alunos ficam sem nota. Pretende prosseguir?')) return;
                                               await exportUfcdFinalGradeExcel(snapshot);
                                               await exportUfcdCfpPdf(snapshot);
@@ -3606,8 +3621,22 @@ export default function DailyWorkspaceView({
                                             } catch (failure) { setError(failure instanceof Error ? failure.message : 'Não foi possível emitir a folha.'); }
                                           }}>Emitir novamente Excel e PDF</button>
                                         </p> : null}
-                                        {selectedLesson.context.lessonNumber ? <p className={`mt-2 text-xs ${selectedLesson.context.lessonNumberConfirmed ? 'text-emerald-300' : 'text-slate-400'}`}>Lição {selectedLesson.context.lessonNumber}{selectedLesson.context.lessonNumberConfirmed ? '' : ' · prevista'}</p> : null}
-                                        {selectedLesson.context.hasUnsubmittedLessons ? <p className="mt-1 text-xs text-amber-300" role="status">Há lições por submeter.</p> : null}
+                                        <LessonNumberLabel
+                                            lessonNumber={selectedLesson.context.lessonNumber}
+                                            confirmed={selectedLesson.context.lessonNumberConfirmed}
+                                            giaeLessonNumber={selectedLesson.context.lessonRow.lesson.giaeLessonNumber}
+                                            possibleGIAELessonNumber={selectedLesson.context.possibleGIAELessonNumber}
+                                        />
+                                        {previousUnsubmittedLesson ? (
+                                            <button
+                                                type="button"
+                                                className="mt-1 block text-xs text-amber-300 underline underline-offset-2 disabled:opacity-50"
+                                                disabled={loading || saving}
+                                                onClick={() => void selectLesson(previousUnsubmittedLesson.date, previousUnsubmittedLesson.id)}
+                                            >
+                                                Há lições por submeter.
+                                            </button>
+                                        ) : null}
                                         <div className="mt-2 flex flex-col gap-2">
                                             <p className="min-w-0 text-[0.68rem] leading-4 text-slate-500">
                                                 {lessonIsFuture
@@ -4431,6 +4460,11 @@ export default function DailyWorkspaceView({
                                         progresso da
                                         UFCD
                                     </label>
+                                    <GIAELessonNumberField
+                                        value={lessonForm.giaeLessonNumber}
+                                        disabled={saving}
+                                        onChange={value => updateLessonForm('giaeLessonNumber', value)}
+                                    />
 
                                     <div className="mt-4 grid gap-3 lg:grid-cols-2">
                                         <label className="text-xs font-bold text-slate-400">

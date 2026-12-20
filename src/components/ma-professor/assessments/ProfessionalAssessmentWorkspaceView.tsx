@@ -6,6 +6,7 @@ import {
   useState
 } from 'react'
 import { useMAProfessorAccess } from '../access/AccessGate'
+import { getUfcdGradeDifference } from './ufcdGradeReview'
 import { maProfessorHistory, type HistoryState } from '../history/sessionHistory'
 import { HISTORY_NAVIGATE_EVENT, type HistoryLocation } from '../history/databaseHistory'
 
@@ -126,13 +127,10 @@ function buildGradeDrafts(
   return Object.fromEntries(
     snapshot.studentRows.map(
       row => {
-        const confirmedGrade =
-          row.gradeSummary
-            .confirmedFinalGrade
-
-        const suggestedGrade =
-          row.gradeSummary
-            .suggestedGrade
+        const difference = getUfcdGradeDifference(snapshot, row)
+        const draftGrade = difference?.followedSuggestion
+          ? difference.suggested
+          : row.gradeSummary.confirmedFinalGrade ?? row.gradeSummary.suggestedGrade
 
         const selfAssessmentGrade =
           row.finalGradeRecord
@@ -142,18 +140,7 @@ function buildGradeDrafts(
         return [
           row.student.id,
           {
-            finalGrade:
-              confirmedGrade !==
-              null
-                ? String(
-                    confirmedGrade
-                  )
-                : suggestedGrade !==
-                    null
-                  ? String(
-                      suggestedGrade
-                    )
-                  : '',
+            finalGrade: String(draftGrade ?? ''),
 
             selfAssessmentGrade:
               selfAssessmentGrade ===
@@ -1124,7 +1111,7 @@ export default function AssessmentWorkspaceView({
 
                             {confirmed ? (
                               <span className="rounded-full border border-violet-300/20 bg-violet-300/10 px-3 py-1.5 text-xs font-black text-violet-100">
-                                Final{' '}
+                                Final guardada{' '}
                                 {formatScore(
                                   row.gradeSummary
                                     .confirmedFinalGrade
