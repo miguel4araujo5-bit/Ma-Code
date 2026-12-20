@@ -785,7 +785,7 @@ try {
     return message
   })
   await pupilEditor.getByRole('button', { name: 'Guardar', exact: true }).click()
-  const confirmationMessage = await confirmation
+  let confirmationMessage = await confirmation
   assert.match(confirmationMessage, /eliminar todas as avaliações/)
   assert.match(confirmationMessage, /UFCD\/UC\/módulo em curso/)
   assert.equal(await pupilEditor.isVisible(), true)
