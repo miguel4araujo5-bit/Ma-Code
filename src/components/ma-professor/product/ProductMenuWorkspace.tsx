@@ -43,6 +43,7 @@ interface ProductMenuWorkspaceProps {
   academicYear: AcademicYear | null
   navigationRequest?: ProductMenuNavigationRequest | null
   onDataChanged: () => void | Promise<void>
+  onImportHistory?: () => void
   onOpenDaily: () => void
   onOpenCalendar: () => void
   onOpenMenu: () => void
@@ -169,6 +170,7 @@ async function ensureAcademicYear(): Promise<AcademicYear> {
       name: suggested.name,
       startDate: suggested.startDate,
       endDate: suggested.endDate,
+      offerGiaeHistory: true,
       active: true
     })
   })()
@@ -220,6 +222,7 @@ export function ProductMenuWorkspace({
   academicYear,
   navigationRequest = null,
   onDataChanged,
+  onImportHistory,
   onOpenDaily,
   onOpenCalendar,
   onOpenMenu,
@@ -629,6 +632,14 @@ export function ProductMenuWorkspace({
           onBack={onOpenMenu}
         />
 
+        {section === 'settings' && onImportHistory && (
+          <section className="mx-auto max-w-5xl px-4 pt-5 text-white">
+            <button type="button" className="w-full rounded-2xl border border-cyan-300/25 bg-cyan-300/5 p-4 text-left" onClick={onImportHistory}>
+              <span className="block font-bold text-cyan-200">Importar histórico do GIAE</span>
+              <span className="text-sm text-slate-300">Recuperar aulas anteriores a partir de livros de ponto em Excel ou PDF.</span>
+            </button>
+          </section>
+        )}
         <SettingsWorkspaceView
           key={section}
           academicYearId={academicYear?.id ?? null}

@@ -584,7 +584,10 @@ async function configureMinimumSetup(page) {
   })
   await openToday.waitFor({ state: 'visible' })
   await openToday.click()
-  // Opening Today finishes setup and generates lessons asynchronously.
+  // The first professional year has earlier lessons. Deferring must keep Today available.
+  await waitHeading(page, 'Está a começar a meio do ano?')
+  await page.getByRole('button', {name:'Compreendi. Entrar no Diário sem importar'}).click()
+  await page.getByRole('button', {name:'Importar histórico', exact:true}).waitFor({state:'visible'})
   await summaryEditor(page)
 }
 
@@ -671,7 +674,7 @@ const pageErrors = []
 try {
   await waitForVite(server)
 
-  browser = await chromium.launch({ headless: true })
+  browser = await chromium.launch({ headless: true, ...(process.env.CHROMIUM_PATH ? { executablePath: process.env.CHROMIUM_PATH } : {}) })
   const context = await browser.newContext({
     locale: 'pt-PT',
     timezoneId: 'Europe/Lisbon'

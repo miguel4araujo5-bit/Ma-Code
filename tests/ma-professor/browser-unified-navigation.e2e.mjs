@@ -229,6 +229,9 @@ async function configureMinimumSetup(page) {
   })
   await openToday.waitFor({ state: 'visible' })
   await openToday.click()
+  await waitHeading(page, 'Está a começar a meio do ano?')
+  await page.getByRole('button', { name: 'Compreendi. Entrar no Diário sem importar' }).click()
+  await page.getByRole('button', { name: 'Importar histórico', exact: true }).waitFor()
 }
 
 async function summaryEditor(page) {
@@ -776,10 +779,13 @@ try {
   const pupilEditor = page.locator('article').filter({ has: page.getByRole('group', { name: 'Critérios ACS por disciplina', exact: true }) })
   await pupilEditor.getByRole('checkbox', { name: 'Área de Expressões', exact: true }).check()
   assert.equal(await pupilEditor.getByRole('checkbox', { name: 'Animação Sociocultural', exact: true }).isChecked(), false)
-  let confirmationMessage = ''
-  page.once('dialog', dialog => { confirmationMessage = dialog.message(); return dialog.dismiss() })
+  const confirmation = page.waitForEvent('dialog').then(async dialog => {
+    const message = dialog.message()
+    await dialog.dismiss()
+    return message
+  })
   await pupilEditor.getByRole('button', { name: 'Guardar', exact: true }).click()
-  await page.waitForTimeout(100)
+  let confirmationMessage = await confirmation
   assert.match(confirmationMessage, /eliminar todas as avaliações/)
   assert.match(confirmationMessage, /UFCD\/UC\/módulo em curso/)
   assert.equal(await pupilEditor.isVisible(), true)

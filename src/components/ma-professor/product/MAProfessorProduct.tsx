@@ -13,6 +13,9 @@ import {
   AccountIsolationGate
 } from '../access/AccountIsolationGate'
 
+import GiaeHistoryOnboarding from '../giae/history/GiaeHistoryOnboarding'
+import { hasEarlierProfessionalLessons, professionalAssignments } from '../giae/history/giaeHistory'
+import { closeGiaeHistoryOffer } from '../giae/history/giaeHistoryRepository'
 import InitialSchoolCalendarBootstrap from '../calendar/InitialSchoolCalendarBootstrap'
 
 import DailyWorkspaceView from '../daily/DailyWorkspaceWithDuties'
@@ -262,6 +265,11 @@ function ProductContent() {
       []
     )
 
+  const [historyEligibleYear, setHistoryEligibleYear] = useState<string | null>(null)
+  const [historyAvailableYear, setHistoryAvailableYear] = useState<string | null>(null)
+  const [historyResumeYear, setHistoryResumeYear] = useState<string | null>(null)
+  const [historyNotice, setHistoryNotice] = useState('')
+
   const refreshAcademicYear =
     useCallback(
       async (
@@ -300,6 +308,16 @@ function ProductContent() {
               isMAProfessorOperationallyReady(
                 setupSnapshot
               )
+            const offered = activeYear.giaeHistoryImport
+            const available = nextOperationalReady && professionalAssignments(setupSnapshot).length > 0
+            setHistoryAvailableYear(available ? activeYear.id : null)
+            const eligible = available && (offered === 'pending' || offered === 'deferred') &&
+              hasEarlierProfessionalLessons(setupSnapshot, getTodayISODate())
+            setHistoryEligibleYear(eligible ? activeYear.id : null)
+            if (nextOperationalReady && activeYear.setupCompletedAt && offered === 'pending' && !eligible) {
+              await closeGiaeHistoryOffer(activeYear.id)
+              activeYear.giaeHistoryImport = 'completed'
+            }
           }
 
           setAcademicYear(
@@ -655,7 +673,11 @@ function ProductContent() {
        * Esta é uma atualização de segundo plano.
        * Não deve desmontar o ecrã que estiver aberto.
        */
-      await refreshAcademicYear()
+      const refreshed = await refreshAcademicYear()
+      if (refreshed?.academicYear?.setupCompletedAt && !academicYear?.setupCompletedAt &&
+        refreshed.academicYear.giaeHistoryImport === 'pending' && refreshed.operationalReady) {
+        setWorkspace('daily')
+      }
     }
 
   useEffect(() => {
@@ -749,6 +771,19 @@ function ProductContent() {
     ) &&
     !showLoading
 
+  const historyStatus = academicYear?.giaeHistoryImport
+  const historyYearId = academicYear?.id
+  useEffect(() => {
+    if (workspace !== 'daily') {
+      setHistoryResumeYear(null)
+      setHistoryNotice('')
+    }
+  }, [workspace])
+  const showHistory = workspace === 'daily' && !showLoading && Boolean(historyYearId) && operationalReady &&
+    (historyResumeYear === historyYearId || (historyEligibleYear === historyYearId && historyStatus === 'pending'))
+  const showHistoryNotice = workspace === 'daily' && !showHistory && historyStatus === 'deferred' &&
+    Boolean(historyYearId) && historyEligibleYear === historyYearId
+
   const showSetupRequired =
     workspace !== 'menu' &&
     workspace !== 'backup' &&
@@ -834,12 +869,32 @@ function ProductContent() {
         </main>
       ) : null}
 
+      {historyNotice && workspace === 'daily' && !showHistory && <aside role="status" className="mx-auto flex max-w-5xl items-center gap-3 px-5 py-3 text-sm">
+        {historyNotice}
+        <button type="button" className="font-bold underline" onClick={() => setHistoryNotice('')}>Fechar</button>
+      </aside>}
+      {showHistory && historyYearId && <GiaeHistoryOnboarding key={historyYearId} academicYearId={historyYearId}
+        onDone={async notice => {
+          await refreshAcademicYear()
+          setHistoryNotice(notice ?? '')
+          setHistoryResumeYear(null)
+        }}
+      />}
+      {showHistoryNotice && historyYearId && <aside className="mx-auto flex max-w-5xl flex-wrap items-center gap-3 px-5 py-2 text-sm">
+        <span>Histórico de sumários e faltas por importar.</span>
+        <button type="button" className="font-semibold underline underline-offset-2" onClick={() => {
+          void (async () => {
+            if (!(await (dailyNavigationGuardRef.current?.() ?? Promise.resolve(true)))) return
+            setHistoryResumeYear(historyYearId)
+          })()
+        }}>Importar histórico</button>
+      </aside>}
       {workspace ===
         'daily' &&
       academicYear &&
       operationalReady &&
       dailyPreparationReady &&
-      !showLoading ? (
+      !showLoading && !showHistory ? (
         <DailyWorkspaceView
           key={`${dailyTarget.date ?? 'today'}-${
             dailyTarget.lessonId ??
@@ -908,6 +963,11 @@ function ProductContent() {
           }
           onOpenMenu={() => void handleSelect('menu')}
           onNavigate={next => void handleSidebarDestination(next)}
+          onImportHistory={historyYearId && historyAvailableYear === historyYearId ? () => {
+            setHistoryResumeYear(historyYearId)
+            setDailyTarget({})
+            setWorkspace('daily')
+          } : undefined}
           onOpenDaily={() =>
             void handleSelect(
               'daily'
