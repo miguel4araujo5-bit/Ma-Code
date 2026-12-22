@@ -436,7 +436,7 @@ function AssessmentRowsEditor({
                     disabled={disabled}
                     className={fieldClassName}
                   >
-                    {resultStatusOptions.map(option => (
+                    {resultStatusOptions.filter(option => option.value !== 'exempt' || row.status === 'exempt').map(option => (
                       <option
                         key={option.value}
                         value={option.value}
@@ -559,28 +559,14 @@ const DailyLessonAssessmentSection = forwardRef<
       }
     }, [lessonId])
 
+    // No pending placeholder in the cache. An interrupted read can be retried
+    // when the user returns to this assessment, without discarding edited rows.
+    const needsRegister = !!selectedKey && selectedKey !== 'new' &&
+      workspace?.lesson.id === lessonId && !registers[selectedKey]
     useEffect(() => {
-      if (
-        !selectedKey ||
-        selectedKey === 'new' ||
-        registers[selectedKey]
-      ) {
-        return
-      }
-
+      if (!needsRegister || !selectedKey) return
       let active = true
       const assessmentId = selectedKey
-
-      setRegisters(current => ({
-        ...current,
-        [assessmentId]: {
-          register: null,
-          rows: [],
-          loading: true,
-          dirty: false,
-          error: ''
-        }
-      }))
 
       assessmentRepository
         .getAssessmentRegister(assessmentId)
@@ -620,7 +606,7 @@ const DailyLessonAssessmentSection = forwardRef<
       return () => {
         active = false
       }
-    }, [selectedKey, registers])
+    }, [lessonId, selectedKey, needsRegister])
 
     const selectedAssessment = useMemo(() => {
       if (!workspace || !selectedKey || selectedKey === 'new') {
@@ -1388,7 +1374,7 @@ const DailyLessonAssessmentSection = forwardRef<
             {!draft.enabled ? (
               <p className="text-xs leading-5 text-slate-500">
                 Nenhuma avaliação será criada enquanto não introduzir
-                uma nota ou escolher “Faltou”/“Dispensado”.
+                uma nota ou escolher “Faltou”.
               </p>
             ) : null}
           </div>
@@ -1424,7 +1410,7 @@ const DailyLessonAssessmentSection = forwardRef<
               </button>
             </div>
 
-            {selectedRegister?.loading ? (
+            {needsRegister || selectedRegister?.loading ? (
               <div className="flex items-center gap-3 rounded-2xl border border-white/10 p-5 text-sm text-slate-400">
                 <span className="h-5 w-5 animate-spin rounded-full border-2 border-white/20 border-t-amber-200" />
                 A carregar classificações...
@@ -1432,6 +1418,11 @@ const DailyLessonAssessmentSection = forwardRef<
             ) : selectedRegister?.error ? (
               <div className="rounded-2xl border border-rose-300/20 bg-rose-300/[0.07] p-4 text-sm text-rose-100">
                 {selectedRegister.error}
+                <button type="button" className="ml-2 underline" onClick={() => setRegisters(current => {
+                  const next = { ...current }
+                  delete next[selectedAssessment.assessment.id]
+                  return next
+                })}>Tentar novamente</button>
               </div>
             ) : selectedRegister ? (
               <AssessmentRowsEditor

@@ -35,3 +35,26 @@ test('waits only until both validations pass', async () => {
     {workflow_runs: waits ? ok : [ok[0]]}, async () => waits++)
   assert.equal(waits, 1)
 })
+test('one transient retry per build, with the same SHA, including the final main check', async () => {
+  for (const failAt of [1, 2]) {
+    const paths = [], delays = []
+    await verify(env, async path => {
+      paths.push(path)
+      if (paths.length === failAt) throw new TypeError('fetch failed')
+      return path === '/branches/main' ? {commit:{sha}} : {workflow_runs:ok}
+    }, async delay => delays.push(delay))
+    assert.deepEqual(delays, [3000])
+    assert.equal(paths[failAt - 1], paths[failAt])
+    assert.equal(paths.at(-1), '/branches/main')
+  }
+  let calls = 0
+  await assert.rejects(verify(env, async () => {
+    calls++
+    if (calls === 2) return {workflow_runs:ok}
+    throw Object.assign(new Error('unavailable'), {status:503})
+  }, async () => {}), /unavailable/)
+  assert.equal(calls,3)
+  for (const status of [401,403,429]) {
+    await assert.rejects(verify(env, async () => { throw Object.assign(new Error('stop'),{status}) }, assert.fail), /stop/)
+  }
+})

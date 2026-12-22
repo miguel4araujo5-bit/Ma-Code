@@ -58,6 +58,8 @@ function unitKey(value: string) {
 // The lesson number is a reference. It is not proof of delivery.
 function notTaught(summary: string) {
   const text = normalize(summary)
+  if (/^(?:greve|feriado(?: municipal| nacional)?|tolerancia de ponto|escola encerrada|falta d[oa] (?:docente|professor|professora))$/.test(text)) return true
+  if (/^(?:nao houve aulas?|(?:a |as )?aulas? nao (?:foi |foram )?(?:dadas?|realizadas?|lecionadas?|leccionadas?))(?: |$)/.test(text)) return true
   return /^(?:(?:aula |licao )?sem efeito(?: |$)|(?:aulas?|licoes|licao) nao (?:foi |foram )?(?:lecionad[ao]s?|leccionad[ao]s?|realizad[ao]s?)(?: |$)|encerramento (?:dos estabelecimentos de ensino|do estabelecimento de ensino|da escola)(?: |$)|atividade nao contabilizada$)/.test(text)
 }
 
@@ -174,7 +176,9 @@ export function prepareGiaeHistory(books: HistoryBook[], profileName: string, sn
       const attendance: HistoryEntry['attendance'] = []
       const cancelled = notTaught(row.summary)
       let rosterIssue = row.unreadAttendance || (cancelled && row.attendance.length > 0)
-      for (const mark of cancelled ? [] : row.attendance) {
+      // Resolve the identity even for suspected cancellations. Only a confirmed
+      // taught lesson can receive the marks in selectedChanges.
+      for (const mark of row.attendance) {
         const members = snapshot.students.filter(student => student.groupId === assignment.groupId &&
           isStudentMemberOnDate(student, row.date))
         const byProcess = members.filter(student => student.processNumber?.trim() === mark.process)

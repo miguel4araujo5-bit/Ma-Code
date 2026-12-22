@@ -90,6 +90,7 @@ test('historic exempt results stay hidden from the daily input grid when no abse
   await db.assessmentResults.update(result.id, { status: 'exempt', score: 4 })
   const grid = await rt.dailyCriteriaGridRepository.getLessonGrid('current-0')
   assert.equal(grid.scoresByStudentId.normal[general.criteria[0].id], undefined)
+  assert.deepEqual(grid.exemptCriterionIdsByStudentId.normal, [general.criteria[0].id])
   assert.equal((await db.assessmentResults.get(result.id)).status, 'exempt')
 })
 
@@ -102,7 +103,10 @@ test('legacy defaults do not activate absence grades; actual discipline criteria
   assert.ok(config.rows.every(row => row.criterion.absenceGrade == null))
   const normal = studentRow(await workspace('current'), 'normal')
   assert.equal(normal.gradeSummary.provisionalAverage, 16)
-  assert.equal(normal.gradeSummary.suggestedGrade, null)
+  assert.equal(normal.gradeSummary.suggestedGrade, 16)
+  await rt.assessmentWorkspaceRepository.saveModuleFinalGrade({moduleId:'current',studentId:'normal',finalGrade:17})
+  assert.equal(studentRow(await workspace('current'), 'normal').gradeSummary.confirmedFinalGrade, 17)
+  assert.equal((await db.lessonAttendance.get('absence-current-1')).status, 'absent')
 })
 
 test('changing a criterion absence grade recalculates all existing UFCDs without rewriting evidence or manual finals', async () => {
@@ -138,7 +142,7 @@ test('ACS values, genuine zero, disabling, daily cells and emission fingerprints
   await configure('general', [null, null, null])
   const disabled = await workspace('current')
   assert.equal(studentRow(disabled, 'normal').gradeSummary.provisionalAverage, 16)
-  assert.equal(studentRow(disabled, 'normal').gradeSummary.suggestedGrade, null)
+  assert.equal(studentRow(disabled, 'normal').gradeSummary.suggestedGrade, 16)
   assert.equal(studentRow(disabled, 'adapted').gradeSummary.provisionalAverage, 11.7)
 })
 

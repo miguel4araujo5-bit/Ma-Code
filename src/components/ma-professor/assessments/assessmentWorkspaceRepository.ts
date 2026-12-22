@@ -262,7 +262,7 @@ export class AssessmentWorkspaceRepository extends AssessmentWorkspaceRepository
               ),
             complete:
               activity.complete &&
-              (activity.absentCount === 0 || activity.criterion.absenceGrade != null)
+              (snapshot.selectedGroup?.educationType === 'professional' || activity.absentCount === 0 || activity.criterion.absenceGrade != null)
           }
         }
       )
@@ -305,7 +305,8 @@ export class AssessmentWorkspaceRepository extends AssessmentWorkspaceRepository
               results,
               row.student.id,
               recoveryGrades,
-              finalGradeRounding
+              finalGradeRounding,
+              snapshot.selectedGroup?.educationType === 'professional'
             )
 
           const criteria =

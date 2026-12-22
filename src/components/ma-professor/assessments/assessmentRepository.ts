@@ -1207,10 +1207,8 @@ export class AssessmentRepository {
           (
             result
           ) =>
-            result.status ===
-              'absent' ||
-            result.status ===
-              'exempt'
+            (result.status === 'absent' && absentScore !== assessment.absentScore) ||
+            (result.status === 'exempt' && exemptScore !== assessment.exemptScore)
         )
         .map(
           (
@@ -1416,7 +1414,8 @@ export class AssessmentRepository {
     assessmentId:
       EntityId,
     entries:
-      AssessmentResultDraft[]
+      AssessmentResultDraft[],
+    options: { preserveExempt?: boolean } = {}
   ) {
     await this.initialize()
 
@@ -1536,8 +1535,15 @@ export class AssessmentRepository {
     const timestamp =
       now()
 
+    // An empty daily cell carries no instruction about a legacy exemption.
+    // Keep the original result, including its recorded score, note and dates.
     const records =
-      entries.map(
+      entries.filter(entry => {
+        const previous = existingByStudent.get(entry.studentId)
+        if (previous?.status !== 'exempt') return true
+        if (options.preserveExempt) return false
+        return entry.status !== 'exempt' || entry.note !== previous.note
+      }).map(
         (
           entry
         ) =>
@@ -1557,6 +1563,7 @@ export class AssessmentRepository {
           (
             result
           ) =>
+            !(options.preserveExempt && result.status === 'exempt') &&
             memberStudentIds.has(
               result.studentId
             ) &&
@@ -1619,7 +1626,8 @@ export class AssessmentRepository {
 
   async deleteLessonAssessment(
     assessmentId:
-      EntityId
+      EntityId,
+    options: { preserveExempt?: boolean } = {}
   ) {
     await this.initialize()
 
@@ -1636,7 +1644,7 @@ export class AssessmentRepository {
       return false
     }
 
-    await maProfessorDb.transaction(
+    return maProfessorDb.transaction(
       'rw',
 
       maProfessorDb.lessonAssessments,
@@ -1644,6 +1652,14 @@ export class AssessmentRepository {
       maProfessorDb.assessmentResults,
 
       async () => {
+        if (options.preserveExempt) {
+          const results = await getResults(assessment.id)
+          if (results.some(result => result.status === 'exempt')) {
+            const removable = results.filter(result => result.status !== 'exempt').map(result => result.id)
+            if (removable.length) await maProfessorDb.assessmentResults.bulkDelete(removable)
+            return false
+          }
+        }
         await maProfessorDb
           .assessmentResults
           .where(
@@ -1659,10 +1675,9 @@ export class AssessmentRepository {
           .delete(
             assessment.id
           )
+        return true
       }
     )
-
-    return true
   }
 }
 
