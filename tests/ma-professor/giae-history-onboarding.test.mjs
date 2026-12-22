@@ -93,6 +93,8 @@ test('stores submitted, blocked and off-schedule classes, attendance and continu
   )])
   const review = await api.reviewGiaeHistory('y', result.entries)
   const choices = Object.fromEntries(review.blocks.map(b => [b.key, true]))
+  const cancelled = review.blocks.flatMap(b => b.plans).find(p => p.entry.lesson.status === 'cancelled')
+  choices[cancelled.key + '/confirm'] = true
   assert.equal((await save(result.entries, choices)).saved, 3)
   const lessons = await db.lessons.toArray()
   const submitted = await db.lessons.get('initial')
@@ -222,7 +224,9 @@ test('rotates three periods together without copying a middle summary, reassigni
 
 test('round-trips an imported lesson through reload and backup without inventing attendance', async () => {
   await db.lessons.put(draft())
-  await save(prepare([book(row({number:''}))]).entries)
+  const entries = prepare([book(row({number:''}))]).entries
+  const [block] = (await api.reviewGiaeHistory('y', entries)).blocks
+  await save(entries, {[block.plans[0].key + '/confirm']:true})
   db.close()
   await db.open()
   const backup = await api.createMAProfessorBackup()
@@ -275,4 +279,45 @@ test('an annual batch reaches the existing absence threshold once, and undo reve
   assert.equal(await api.maProfessorHistory.undo(),true)
   assert.equal(await db.learningRecoveries.count(),0)
   assert.equal(await db.lessons.count(),0)
+})
+
+test('suspected cancellations are never imported silently, even when numbered', async () => {
+  for (const summary of ['Não houve aula por motivo de greve', 'A aula não foi realizada por greve',
+    'Aula não dada', 'Greve', 'Feriado municipal', 'Tolerância de ponto', 'Escola encerrada', 'Falta do docente']) {
+    for (const number of ['', '89']) {
+      const entries = prepare([book(row({number, summary}))]).entries
+      assert.equal(entries[0].lesson.status, 'cancelled', summary)
+      assert.equal((await save(entries)).saved, 0)
+    }
+  }
+  assert.equal(await db.lessons.count(), 0)
+  const entries = prepare([book(row({summary:'Greve como tema de debate'}))]).entries
+  assert.equal((await save(entries)).saved, 1)
+})
+
+test('unnumbered lessons require a choice and never invent attendance for cancelled periods', async () => {
+  const entries = prepare([book(row({number:'', summary:'Ensaio', attendance:[{number:'5',process:'2222',code:'FI'}]}))]).entries
+  const [block] = (await api.reviewGiaeHistory('y', entries)).blocks
+  const key = block.plans[0].key
+  assert.equal((await save(entries)).saved, 0)
+  assert.equal(await db.lessonAttendance.count(), 0)
+  const choice = {[key+'/confirm']:true, [key+'/invert']:true}
+  assert.deepEqual(await save(entries, choice), {saved:1, absences:0})
+  assert.equal((await db.lessons.toArray())[0].status,'cancelled')
+  assert.equal(await api.maProfessorHistory.undo(),true)
+  assert.deepEqual(await save(entries, {[key+'/confirm']:true}), {saved:1,absences:1})
+  assert.equal((await db.lessons.toArray())[0].status,'taught')
+  assert.equal((await save(entries)).saved,0)
+})
+test('unconfirmed movement holds the complete rotation while other days remain independent', async () => {
+  const entries = prepare([book(row({number:''}),row({date:'2026-11-25',number:'14'}))]).entries
+  const review = await api.reviewGiaeHistory('y',entries)
+  const first = {...review.blocks[0].plans[0], moved:true}
+  const second = {...review.blocks[1].plans[0], moved:true}
+  const block = {...review.blocks[0], moved:true, plans:[first,second]}
+  const choices = {[block.key]:true}
+  assert.equal(api.selectedChanges(block,second,choices).write,false)
+  assert.equal(api.selectedChanges(block,second,{...choices,[first.key+'/confirm']:true}).write,true)
+  assert.equal((await save(entries)).saved,1)
+  assert.equal((await db.lessons.toArray())[0].date,'2026-11-25')
 })

@@ -8,7 +8,7 @@ export function getUfcdGradeDifference(snapshot: AssessmentWorkspaceSnapshot, ro
   // Only refresh a draft that followed the suggestion when it was confirmed.
   // A different saved grade may be a deliberate decision by the teacher.
   const record = row.finalGradeRecord
-  return { saved, suggested, followedSuggestion: record?.finalGrade === saved && record.suggestedGrade === saved }
+  return { saved, suggested, followedSuggestion: !row.hasPendingGiaeAssessment && record?.finalGrade === saved && record.suggestedGrade === saved }
 }
 
 export function confirmUfcdGradeExport(snapshot: AssessmentWorkspaceSnapshot, includedIds?: Set<string>) {

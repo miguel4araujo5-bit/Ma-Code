@@ -82,8 +82,8 @@ export async function saveGiaeHistory(yearId: string, input: HistoryEntry[], ver
       for (const plan of block.plans) {
         const change = selectedChanges(block, plan, choices)
         if (!change.write) continue
-        const { entry, current, source } = plan
-        const data = entry.lesson
+        const { current, source } = plan
+        const data = change.lesson
         const target: Lesson = current ? { ...current } : {
           ...data, id: crypto.randomUUID(), createdAt: now, updatedAt: now,
           plannedActivity: '', notes: '', planificationItemIds: [], summarySource: 'manual', giaeSubmittedAt: null,

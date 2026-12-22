@@ -130,11 +130,32 @@ export function reconcileHistory(
   return blocks.sort((a, b) => a.key.localeCompare(b.key))
 }
 
+export function needsDeliveryReview(plan: HistoryPlan) {
+  return !plan.entry.row.number.trim() || plan.entry.lesson.status === 'cancelled'
+}
+
+export function awaitingDelivery(plan: HistoryPlan, choices: HistoryChoices) {
+  return needsDeliveryReview(plan) && !plan.unchanged && !choices[plan.key + '/confirm']
+}
+
 export function selectedChanges(block: HistoryBlock, plan: HistoryPlan, choices: HistoryChoices) {
-  const enabled = !block.issue && (!plan.moved || choices[block.key])
+  // A partial swap can leave two lessons in the same slot. Confirm the whole
+  // rotation first. Other independent days/lessons remain importable.
+  const moveReady = !plan.moved || (choices[block.key] &&
+    !block.plans.some(p => p.moved && awaitingDelivery(p, choices)))
+  const enabled = !block.issue && moveReady && !awaitingDelivery(plan, choices)
   const text = enabled && (plan.pristine || (plan.textConflict && choices[plan.key + '/text']))
   const status = enabled && (plan.pristine || (plan.statusConflict && choices[plan.key + '/status']))
-  const taught = status ? plan.entry.lesson.status === 'taught' : plan.current?.status === 'taught'
-  const marks = enabled && taught ? plan.marks.filter(m => !m.current || choices[m.key]) : []
-  return { text, status, marks, write: !!(enabled && (plan.moved || text || status || marks.length)) }
+  const source = plan.entry.lesson
+  // Only new/untouched time slots can be reclassified directly. Existing edits
+  // still require the separate conflict choices and keep their original links.
+  const invert = plan.pristine && needsDeliveryReview(plan) && choices[plan.key + '/invert']
+  const cancelled = invert ? source.status !== 'cancelled' : source.status === 'cancelled'
+  const lesson: HistoryEntry['lesson'] = invert ? {
+    ...source, status: cancelled ? 'cancelled' : 'taught',
+    countTowardProgress: !cancelled, giaeStatus: cancelled ? 'pending' : 'submitted'
+  } : source
+  const taught = status ? lesson.status === 'taught' : plan.current?.status === 'taught'
+  const marks = enabled && taught && !cancelled ? plan.marks.filter(m => !m.current || choices[m.key]) : []
+  return { text, status, lesson, marks, write: !!(enabled && (plan.moved || text || status || marks.length)) }
 }

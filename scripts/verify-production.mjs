@@ -13,7 +13,11 @@ async function read(path) {
     headers: { 'User-Agent': 'Ma-Code-production-check', 'Cache-Control': 'no-cache' },
     signal: AbortSignal.timeout(15000), redirect: 'error'
   })
-  if (!response.ok) throw new Error('GitHub HTTP ' + response.status)
+  if (!response.ok) {
+    const error = new Error('GitHub HTTP ' + response.status)
+    error.status = response.status
+    throw error
+  }
   return response.json()
 }
 
@@ -25,10 +29,26 @@ export async function verify(env, get = read, wait = sleep) {
   const sha = env.WORKERS_CI_COMMIT_SHA
   if (!/^[a-f0-9]{40}$/.test(sha)) throw new Error('Missing or invalid production SHA')
 
+  // One extra read per build, including the final branch check. No retries for
+  // access, quota, malformed JSON, failed jobs or a different main revision.
+  let retried = false
+  async function readState(path) {
+    try {
+      return await get(path)
+    } catch (error) {
+      const transient = error instanceof TypeError || error?.name === 'TimeoutError' ||
+        [408, 500, 502, 503, 504].includes(error?.status)
+      if (!transient || retried) throw error
+      retried = true
+      await wait(3000)
+      return get(path)
+    }
+  }
+
   // Bound build time and public API usage. Never fall back to another revision.
   for (let attempt = 0; attempt < 10; attempt++) {
     if (attempt) await wait(60000)
-    const { workflow_runs: runs } = await get('/actions/runs?event=push&branch=main&head_sha=' + sha)
+    const { workflow_runs: runs } = await readState('/actions/runs?event=push&branch=main&head_sha=' + sha)
     let ready = true
     for (const [id, path] of workflows) {
       const matches = runs.filter(r => r.workflow_id === id && r.path === path &&
@@ -40,7 +60,7 @@ export async function verify(env, get = read, wait = sleep) {
       }
     }
     if (ready) {
-      const head = await get('/branches/main')
+      const head = await readState('/branches/main')
       if (head.commit.sha !== sha) throw new Error('Superseded production revision')
       console.log('Both GitHub workflows passed for main', sha)
       return

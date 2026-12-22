@@ -119,6 +119,7 @@ interface AssessmentFormState {
 
 interface StudentEditorRow extends DailyStudentRow {
     applicableCriterionIds?: EntityId[];
+    exemptCriterionIds?: EntityId[];
     usesAcsCriteria?: boolean;
     assessmentActivated?: boolean;
     assessmentScoreText: string;
@@ -409,6 +410,7 @@ function buildStudentRows(
 
         return {
             ...row,
+            exemptCriterionIds: criteriaGrid?.exemptCriterionIdsByStudentId?.[row.student.id],
             applicableCriterionIds: criteriaGrid?.criterionIdsByStudentId?.[row.student.id],
             usesAcsCriteria: criteriaGrid?.acsStudentIds?.includes(row.student.id) ?? false,
             assessmentStatus:
@@ -445,7 +447,7 @@ function buildActivatedStudentRows(
         criterionScores: Object.fromEntries(
             criteria.map(criterion => [
                 criterion.id,
-                row.applicableCriterionIds && !row.applicableCriterionIds.includes(criterion.id)
+                row.exemptCriterionIds?.includes(criterion.id) || (row.applicableCriterionIds && !row.applicableCriterionIds.includes(criterion.id))
                     ? ''
                     : row.criterionScores[criterion.id]?.trim()
                         ? row.criterionScores[criterion.id]
@@ -4052,6 +4054,13 @@ export default function DailyWorkspaceView({
                                                                                 criteria.length +
                                                                             criterionIndex;
                                                                         const applicable = !row.applicableCriterionIds || row.applicableCriterionIds.includes(criterion.id);
+                                                                        if (row.exemptCriterionIds?.includes(criterion.id)) {
+                                                                            return <span key={criterion.id}
+                                                                                title={`Dispensa anterior de ${row.student.name} em ${criterion.name}`}
+                                                                                className="text-center text-[0.65rem] font-semibold text-violet-200">
+                                                                                Dispensado
+                                                                            </span>;
+                                                                        }
                                                                         const absent =
                                                                             row.attendanceStatus ===
                                                                             'absent';

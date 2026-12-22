@@ -184,7 +184,8 @@ export function calculateStudentLessonGradeSummary(
   results: AssessmentResult[],
   studentId: EntityId,
   additionalGrades: Score[] = [],
-  finalGradeRounding: FinalGradeRounding = 'nearest'
+  finalGradeRounding: FinalGradeRounding = 'nearest',
+  ignoreUngradedAbsences = true
 ): StudentLessonGradeSummary {
   if (
     criteria.length === 0
@@ -248,6 +249,11 @@ export function calculateStudentLessonGradeSummary(
       ) {
         return
       }
+
+      // A missed lesson with no configured score is outside the pupil's
+      // average. Other results in this lesson still require all criteria.
+      if (ignoreUngradedAbsences && result.status === 'absent' &&
+          criterionById.get(assessment.criterionId)?.absenceGrade == null) return
 
       let scoresByCriterion =
         scoresByLessonAndCriterion.get(

@@ -125,6 +125,12 @@ export default function UfcdFinalGradeGrid(
 
   return (
     <>
+      {props.snapshot.studentRows.some(row => row.hasPendingGiaeAssessment) && (
+        <p role="status" className="rounded-xl border border-amber-300/25 bg-amber-300/5 p-3 text-sm text-amber-100">
+          Existem avaliações em aulas por submeter no GIAE. Essas aulas estão fora da média até confirmar a submissão no Diário.
+          Mantivemos as notas finais já guardadas dos alunos afetados.
+        </p>
+      )}
       {reviews.length > 0 ? (
         <div className="rounded-2xl border border-amber-300/25 bg-amber-300/[0.06] p-4 text-sm text-amber-100">
           <p role="status" className="font-bold">Notas guardadas diferentes do arredondamento atual</p>

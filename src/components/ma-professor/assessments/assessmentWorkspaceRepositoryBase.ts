@@ -60,6 +60,7 @@ export interface AssessmentWorkspaceActivityRow {
 }
 
 export interface AssessmentWorkspaceStudentRow {
+  hasPendingGiaeAssessment?: boolean
   assessmentProfile?: AssessmentProfile
   recoveryPending?: boolean
   student: Student
@@ -1693,6 +1694,27 @@ export class AssessmentWorkspaceRepository {
         finalGrades,
         acsContext.criteria
       )
+
+    // Editing a submitted summary temporarily removes the lesson from progress.
+    // Keep an existing final grade in the draft until submission is confirmed.
+    if (selectedGroup.educationType === 'professional') {
+      const pendingLessons = new Set(context.lessons.filter(lesson =>
+        lesson.moduleId === selectedModule.id && lesson.giaeStatus === 'pending' &&
+        lesson.status === 'taught' && lesson.countTowardProgress
+      ).map(lesson => lesson.id))
+      if (pendingLessons.size) {
+        const pendingAssessments = new Set(context.assessments.filter(assessment =>
+          assessment.teachingAssignmentId === selectedAssignment.id &&
+          assessment.moduleId === selectedModule.id && pendingLessons.has(assessment.lessonId)
+        ).map(assessment => assessment.id))
+        const pendingStudents = new Set(context.results.filter(result =>
+          pendingAssessments.has(result.assessmentId)
+        ).map(result => result.studentId))
+        for (const row of studentRows) {
+          if (pendingStudents.has(row.student.id)) row.hasPendingGiaeAssessment = true
+        }
+      }
+    }
 
     const provisionalAverages =
       studentRows.flatMap(

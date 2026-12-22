@@ -138,6 +138,11 @@ export function BackupLocalSafetyPanel() {
           </p>
         )}
 
+        <p className="mt-2 text-sm text-amber-100">
+          O Safari pode apagar os dados locais após sete dias de utilização do navegador sem interação com este site.
+          Antes de uma pausa, guarde uma cópia local fora do navegador. Se usar cópias online, confirme a data da última cópia.
+        </p>
+
         {storageUsageLabel ? (
           <p className="mt-2 text-xs leading-5 text-slate-500">
             Armazenamento estimado deste site: {storageUsageLabel}. Os valores são aproximados e incluem o armazenamento da origem, não apenas o MA-Professor.

@@ -27,6 +27,7 @@ const DAILY_SCORE_PATTERN =
 
 export interface DailyCriteriaGridSnapshot {
   criteria: AssessmentCriterion[]
+  exemptCriterionIdsByStudentId?: Record<EntityId, EntityId[]>
   scoresByStudentId: Record<
     EntityId,
     Record<EntityId, Score>
@@ -252,6 +253,7 @@ export class DailyCriteriaGridRepository {
         )
       )
 
+    const exemptCriterionIdsByStudentId: Record<EntityId, EntityId[]> = {}
     workspace.criteria.forEach(
       (criterion, index) => {
         const register =
@@ -263,7 +265,12 @@ export class DailyCriteriaGridRepository {
 
         register.rows.forEach(
           row => {
-            const effectiveScore = row.result && row.result.status !== 'exempt' ? resolveAssessmentResultScore(row.result, criterion) : null
+            if (row.result?.status === 'exempt') {
+              const ids = exemptCriterionIdsByStudentId[row.student.id] ?? []
+              exemptCriterionIdsByStudentId[row.student.id] = [...ids, criterion.id]
+              return
+            }
+            const effectiveScore = row.result ? resolveAssessmentResultScore(row.result, criterion) : null
             if (effectiveScore === null) return
 
             const current =
@@ -304,6 +311,7 @@ export class DailyCriteriaGridRepository {
       criteria:
         workspace.criteria,
       scoresByStudentId,
+      exemptCriterionIdsByStudentId,
       previousScoresByStudentId,
       criterionIdsByStudentId: workspace.criterionIdsByStudentId,
       acsCriterionIds: workspace.acsCriterionIds,
@@ -361,7 +369,7 @@ export class DailyCriteriaGridRepository {
     if (input.clear) {
       for (const { assessment } of workspace.assessments) {
         if (isDailyGridAssessment(assessment)) {
-          await assessmentRepository.deleteLessonAssessment(assessment.id)
+          await assessmentRepository.deleteLessonAssessment(assessment.id, { preserveExempt: true })
         }
       }
 
@@ -454,7 +462,7 @@ export class DailyCriteriaGridRepository {
         for (const assessment of matchingAssessments) {
           await assessmentRepository
             .deleteLessonAssessment(
-              assessment.id
+              assessment.id, { preserveExempt: true }
             )
         }
 
@@ -471,7 +479,8 @@ export class DailyCriteriaGridRepository {
         await assessmentRepository
           .saveAssessmentResults(
             existing.id,
-            entries
+            entries,
+            { preserveExempt: true }
           )
 
         await assessmentRepository
@@ -494,7 +503,7 @@ export class DailyCriteriaGridRepository {
         ) {
           await assessmentRepository
             .deleteLessonAssessment(
-              duplicate.id
+              duplicate.id, { preserveExempt: true }
             )
         }
 

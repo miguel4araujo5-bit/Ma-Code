@@ -1088,7 +1088,7 @@ export default function AssessmentWorkspaceView({
 
                           <div className="flex flex-wrap gap-2">
                             <span className="rounded-full border border-cyan-300/20 bg-cyan-300/10 px-3 py-1.5 text-xs font-black text-cyan-100">
-                              Média{' '}
+                              Média por aula{' '}
                               {formatScore(
                                 row.gradeSummary
                                   .provisionalAverage
@@ -1121,7 +1121,11 @@ export default function AssessmentWorkspaceView({
                           </div>
                         </div>
 
-                        <div className="mt-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+                        <p className="mt-3 text-xs text-slate-400">
+                          A média da unidade usa as aulas completas e as recuperações avaliadas aplicáveis.
+                          Cada critério abaixo mostra a média das atividades, incluindo as de aulas ainda incompletas.
+                        </p>
+                        <div className="mt-2 grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
                           {row.gradeSummary.criteria.map(
                             criterion => (
                               <div

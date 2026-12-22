@@ -233,7 +233,7 @@ test(
 )
 
 test(
-  'absence has no numeric grade value and leaves the missed evaluation pending',
+  'ungraded absence alone is excluded, partial evaluation still needs all criteria',
   () => {
     const assessments = [
       assessment('l1-c1', 'lesson-1', 'c1'),
@@ -263,7 +263,7 @@ test(
 
     assert.deepEqual(
       summary.lessons.map(item => item.grade),
-      [14, null]
+      [14]
     )
     assert.equal(
       summary.provisionalAverage,
@@ -271,12 +271,21 @@ test(
     )
     assert.equal(
       summary.allEvaluatedLessonsComplete,
-      false
+      true
     )
     assert.equal(
       summary.suggestedGrade,
-      null
+      14
     )
+
+    const summarize = (c, rs, ignore = true) => calculation.calculateStudentLessonGradeSummary(
+      c, assessments, rs, 'student-1', [], 'nearest', ignore
+    )
+    assert.equal(summarize(criteria, results.slice(3)).suggestedGrade, null)
+    assert.equal(summarize(criteria, results, false).suggestedGrade, null)
+    assert.equal(summarize(criteria, [...results.slice(0, 5), result('l2-c3', 18)]).suggestedGrade, null)
+    assert.equal(summarize([{...criteria[0], absenceGrade: 10}, ...criteria.slice(1)], results).suggestedGrade, null)
+    assert.equal(summarize(criteria.map(c => ({...c, absenceGrade: 0})), results).suggestedGrade, 7)
 
     const breakdown =
       calculation.calculateStudentCriterionGradeBreakdown(

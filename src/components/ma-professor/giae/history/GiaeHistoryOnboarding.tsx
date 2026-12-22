@@ -3,7 +3,7 @@ import { maProfessorRepository, type SetupSnapshot } from '../../repository'
 import { todayISO } from '../../lessons/ufcdProgress'
 import { prepareGiaeHistory, type HistoryBook } from './giaeHistory'
 import { deferGiaeHistory, reviewGiaeHistory, saveGiaeHistory } from './giaeHistoryRepository'
-import { selectedChanges, type HistoryChoices } from './reconcileHistory'
+import { awaitingDelivery, selectedChanges, type HistoryChoices } from './reconcileHistory'
 import { maProfessorHistory } from '../../history/sessionHistory'
 import { useMAProfessorAccess } from '../../access/AccessGate'
 import { readMAProfessorAccessSession } from '../../access/accessStorage'
@@ -103,6 +103,7 @@ export default function GiaeHistoryOnboarding({ academicYearId, onDone }: Props)
   }
 
   const total = review?.blocks.reduce((n, block) => n + block.plans.filter(p => selectedChanges(block, p, choices).write).length, 0) ?? 0
+  const pendingDelivery = review?.blocks.reduce((n, block) => n + block.plans.filter(p => awaitingDelivery(p, choices)).length, 0) ?? 0
   const canSave = total > 0 && (!loaded?.duplicates.length || duplicatesConfirmed)
   const secondary = 'rounded-xl border border-slate-500 px-4 py-2 text-sm font-semibold text-slate-200 disabled:opacity-50'
   const primary = 'rounded-xl bg-cyan-300 px-5 py-3 text-sm font-bold text-slate-950 disabled:opacity-50'
@@ -163,8 +164,15 @@ export default function GiaeHistoryOnboarding({ academicYearId, onDone }: Props)
           <p className="text-slate-300">Confirme o docente e as turmas. Os conflitos mantêm os dados do Diário até escolher outra opção. As faltas existentes são preservadas.</p>
           {review.blocks.some(block => block.issue || (block.moved && !choices[block.key])) &&
             <p className="border-l-2 border-amber-500 pl-3">Há horários por rever. Os blocos sem confirmação ficam de fora.</p>}
+          {pendingDelivery > 0 && <p role="status" className="border-l-2 border-amber-400 pl-3 text-amber-100">
+            Por confirmar ({pendingDelivery}) · Reveja as aulas sem número ou com indícios de não realização.
+            As que deixar por confirmar ficam de fora, incluindo as respetivas trocas de horário.
+          </p>}
           {loaded && <HistoryReview blocks={review.blocks} snapshot={loaded.snapshot} choices={choices}
-            toggle={key => setChoices(previous => ({ ...previous, [key]: !previous[key] }))} />}
+            toggle={key => setChoices(previous => ({ ...previous, [key]: !previous[key] }))}
+            decide={(key, decision) => setChoices(previous => ({ ...previous,
+              [key + '/confirm']: decision !== '', [key + '/invert']: decision === 'invert'
+            }))} />}
           {review.issues.length > 0 && <details className="rounded-xl bg-slate-900 p-3">
             <summary>{review.issues.length} registos ficaram fora da seleção.</summary>
             <ul className="mt-2 list-disc space-y-1 pl-5">
