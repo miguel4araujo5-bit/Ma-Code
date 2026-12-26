@@ -2,8 +2,9 @@
 // service workers and synthetic data only. No calls to production or to an API.
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
-import { readFileSync } from 'node:fs'
-import { extname } from 'node:path'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { extname, join } from 'node:path'
+import { tmpdir } from 'node:os'
 import { chromium, devices } from 'playwright'
 
 const read = path => readFileSync(new URL('../../public' + path, import.meta.url))
@@ -29,8 +30,12 @@ const server = createServer((req, res) => {
 })
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
 const base = 'http://127.0.0.1:' + server.address().port
+const folder = mkdtempSync(join(tmpdir(),'ma-media-'))
 let browser
 try {
+  mkdirSync(join(folder,'outra pasta'))
+  for (const name of ['cópia.png','outra pasta/foto.png']) writeFileSync(join(folder,name),read('/ma-media/icon-180.png'))
+  for (const name of ['filme.mov','notas.txt','som.mp3']) writeFileSync(join(folder,name),'sample')
   browser = await chromium.launch()
   for (const width of [430, 390, 320, 1360]) {
     const phone = width < 600
@@ -55,7 +60,14 @@ try {
       await page.goto(base + '/ma-media')
       await page.getByText('Pronto offline', {exact:true}).waitFor()
       await checkLayout('home')
-      assert.equal(await page.locator('#folders').isVisible(), !phone)
+      assert.equal(await page.locator('#folders').isVisible(), true)
+      assert.equal(await page.locator('#mediaInput').evaluate(el => el.multiple),true)
+      assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme),'dark')
+      await page.click('#bulkHelp')
+      await page.getByRole('dialog',{name:'Selecionar todas as fotos'}).waitFor()
+      if (phone) assert.match(await page.locator('#detail').innerText(),/No meu iPhone/)
+      await checkLayout('help')
+      await page.click('#close')
       const isolated = await page.evaluate(async () => {
         const other = await caches.open('ma-professor-test')
         await other.put('/professor-check', new Response('intact'))
@@ -116,9 +128,43 @@ try {
       await page.click('#reset')
       await page.click('#choices .primary')
       assert.equal(await page.locator('#start').isVisible(),false)
+      // A folder, a nested folder and an extra selection, all offline.
+      await page.locator('#folderInput').setInputFiles(folder)
+      const photos = page.getByRole('checkbox',{name:'Todas as fotos'})
+      await photos.waitFor()
+      assert.equal(await photos.isChecked(),true)
+      assert.equal(await page.locator('#startLabel').innerText(),'Analisar 4 ficheiros')
+      assert.match(await page.locator('#notice').innerText(),/1 ficheiro fora/)
+      await page.getByRole('checkbox',{name:'Todos os vídeos'}).uncheck()
+      await page.getByRole('checkbox',{name:'Todo o áudio'}).uncheck()
+      assert.equal(await page.locator('#startLabel').innerText(),'Analisar 2 fotos')
+      await page.evaluate(() => {
+        const transfer = new DataTransfer()
+        transfer.items.add(new File(['sample'],'extra.heic',{type:'image/heic'}))
+        document.querySelector('#selection').dispatchEvent(new DragEvent('drop',{bubbles:true,dataTransfer:transfer}))
+      })
+      assert.equal(await page.locator('#startLabel').innerText(),'Analisar 3 fotos')
+      await page.locator('#batches input').last().uncheck()
+      assert.equal(await photos.evaluate(el => el.indeterminate),true)
+      await photos.check()
+      await photos.uncheck()
+      assert.equal(await page.locator('#start').isDisabled(),true)
+      assert.equal(await page.locator('#visual').isDisabled(),true)
+      await photos.check()
+      assert.equal(await page.locator('#startLabel').innerText(),'Analisar 3 fotos')
+      await checkLayout('selection')
+      await page.uncheck('#visual')
+      await page.click('#start')
+      await page.locator('article .keeper').waitFor()
+      assert.equal(await page.locator('#totals strong').first().textContent(),'3')
+      assert.equal(await page.locator('#totals strong').nth(1).textContent(),'1')
+      await page.click('#back')
+      await page.locator('#batches button').first().click()
+      assert.equal(await page.locator('#start').isDisabled(),true)
+      assert.equal(await page.locator('#types input').count(),1)
       assert.deepEqual(errors,[])
       assert.deepEqual(requests.slice(before),[])
-      console.log('MA Media offline + storage isolation OK at width',width)
+      console.log('MA Media offline + all photos + nested folders + storage isolation OK at width',width)
     } catch (error) {
       console.error(width, requests.slice(-24), errors, (await page.locator('body').innerText()).slice(0,800))
       throw error
@@ -127,4 +173,5 @@ try {
 } finally {
   await browser?.close()
   server.close()
+  rmSync(folder,{recursive:true,force:true})
 }

@@ -161,6 +161,7 @@ export async function compare(items, { visual, signal, report = () => {}, descri
     const redundant = markCopies(exact, new Map())
     const photos = items.filter(x => x.kind === 'photo' && !redundant.has(x.id) && !unreadable.has(x.id))
     const seen = []
+    let lastYield = performance.now()
     for (const [i, item] of photos.entries()) {
       signal.throwIfAborted()
       report('similar', i, photos.length)
@@ -169,7 +170,12 @@ export async function compare(items, { visual, signal, report = () => {}, descri
       catch { noPreview.add(item.id); continue }
       let closest, best = Infinity
       for (let j = 0; j < seen.length; j++) {
-        if (j && j % 2048 === 0) { await pause(); signal.throwIfAborted() }
+        // Check responsiveness in blocks, without a timer per block on big albums.
+        if (j % 2048 === 0 && performance.now() - lastYield >= 12) {
+          await pause()
+          signal.throwIfAborted()
+          lastYield = performance.now()
+        }
         const d = distance(sig, seen[j].sig)
         if (d < best) { best = d; closest = seen[j].item }
       }

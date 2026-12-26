@@ -6,7 +6,7 @@
   <meta name="robots" content="noindex,nofollow,noarchive,nosnippet,noimageindex">
   <meta name="referrer" content="no-referrer">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; media-src blob:; manifest-src 'self'; worker-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
-  <meta name="theme-color" content="#f7f8f3">
+  <meta name="theme-color" content="#05070d">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-title" content="MA Media">
   <title>MA Media · Encontrar duplicados</title>
@@ -18,7 +18,7 @@
 </head>
 <body>
   <header>
-    <div class="brand"><img src="/ma-media/mark.svg" width="42" height="42" alt="">MA Media</div>
+    <div class="brand"><img src="/ma-media/mark.svg" width="46" height="46" alt=""><span><small>MA-CODE</small>MA Media</span></div>
     <div class="right">
       <span id="offline" role="status">A preparar…</span>
       <button class="outline" id="help" aria-label="Ajuda e privacidade"><span data-icon="help"></span><span class="wide">Ajuda</span></button>
@@ -28,7 +28,7 @@
     <section id="welcome">
       <div class="hero">
         <div class="copy">
-          <p class="eyebrow"><span data-icon="lock"></span> Só neste dispositivo</p>
+          <p class="eyebrow"><span data-icon="lock"></span>Só neste dispositivo</p>
           <h1>Encontra os <em>duplicados.</em></h1>
           <p>Compara fotografias, vídeos e áudio. Decide que cópias queres manter.</p>
         </div>
@@ -37,25 +37,27 @@
     </section>
     <section id="selection" aria-label="Seleção">
       <div class="heading">
-        <h2 id="choiceTitle">O que queres comparar?</h2>
+        <h2 id="choiceTitle">Escolhe o que queres analisar</h2>
         <button class="quiet" id="clear" hidden>Limpar</button>
       </div>
       <div id="batches"></div>
+      <div id="types" role="group" aria-label="Ficheiros a analisar" hidden></div>
       <div class="sources">
         <button class="primary" id="photos"><span data-icon="image"></span>Fotos e vídeos</button>
+        <button class="outline" id="folders" hidden><span data-icon="folder"></span>Pasta inteira</button>
         <button class="outline" id="files"><span data-icon="file"></span>Ficheiros</button>
-        <button class="outline" id="folders" hidden><span data-icon="folder"></span>Escolher pasta</button>
       </div>
       <input type="file" id="mediaInput" accept="image/*,video/*" multiple hidden>
       <input type="file" id="fileInput" multiple hidden>
       <input type="file" id="folderInput" webkitdirectory multiple hidden>
-      <p class="hint" id="selectionHint">Escolhe pelo menos dois ficheiros. Podes juntar várias seleções.</p>
+      <p class="hint" id="selectionHint" role="status">Podes juntar várias seleções ou arrastar os ficheiros para aqui.</p>
+      <button class="quiet" id="bulkHelp">Como selecionar todas as fotos?<span data-icon="arrow"></span></button>
       <div class="settings">
         <label class="option">
           <input type="checkbox" id="visual" checked>
           <span>Procurar também fotos semelhantes<small>Só para revisão. Ficam separadas das cópias idênticas.</small></span>
         </label>
-        <button id="start" class="primary" hidden>Comparar<span data-icon="arrow"></span></button>
+        <button id="start" class="primary" hidden><span id="startLabel">Analisar</span><span data-icon="arrow"></span></button>
       </div>
       <p class="hint" id="notice" role="status" hidden></p>
     </section>

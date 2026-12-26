@@ -1047,3 +1047,6 @@ try {
 
   await stopVite(server.child)
 }
+
+// Só para a PR. Validar a seleção offline numa origem isolada com o Chromium já instalado.
+await import('../ma-media/browser.e2e.mjs')
