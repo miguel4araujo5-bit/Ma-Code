@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="pt-PT">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <meta name="robots" content="noindex,nofollow,noarchive,nosnippet,noimageindex">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; media-src blob:; manifest-src 'self'; worker-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'">
+  <meta name="theme-color" content="#f7f8f3">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-title" content="MA Media">
+  <title>MA Media · Encontrar duplicados</title>
+  <link rel="icon" href="/ma-media/mark.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="/ma-media/icon-180.png">
+  <link rel="manifest" href="/ma-media/app.webmanifest">
+  <link rel="stylesheet" href="/ma-media/style.css">
+  <script type="module" src="/ma-media/app.js"></script>
+</head>
+<body>
+  <header>
+    <div class="brand"><img src="/ma-media/mark.svg" width="42" height="42" alt="">MA Media</div>
+    <div class="right">
+      <span id="offline" role="status">A preparar…</span>
+      <button class="outline" id="help" aria-label="Ajuda e privacidade"><span data-icon="help"></span><span class="wide">Ajuda</span></button>
+    </div>
+  </header>
+  <main>
+    <section id="welcome">
+      <div class="hero">
+        <div class="copy">
+          <p class="eyebrow"><span data-icon="lock"></span> Só neste dispositivo</p>
+          <h1>Encontra os <em>duplicados.</em></h1>
+          <p>Compara fotografias, vídeos e áudio. Decide que cópias queres manter.</p>
+        </div>
+        <img src="/ma-media/scene.svg" alt="" width="460" height="284" class="scene">
+      </div>
+    </section>
+    <section id="selection" aria-label="Seleção">
+      <div class="heading">
+        <h2 id="choiceTitle">O que queres comparar?</h2>
+        <button class="quiet" id="clear" hidden>Limpar</button>
+      </div>
+      <div id="batches"></div>
+      <div class="sources">
+        <button class="primary" id="photos"><span data-icon="image"></span>Fotos e vídeos</button>
+        <button class="outline" id="files"><span data-icon="file"></span>Ficheiros</button>
+        <button class="outline" id="folders" hidden><span data-icon="folder"></span>Escolher pasta</button>
+      </div>
+      <input type="file" id="mediaInput" accept="image/*,video/*" multiple hidden>
+      <input type="file" id="fileInput" multiple hidden>
+      <input type="file" id="folderInput" webkitdirectory multiple hidden>
+      <p class="hint" id="selectionHint">Escolhe pelo menos dois ficheiros. Podes juntar várias seleções.</p>
+      <div class="settings">
+        <label class="option">
+          <input type="checkbox" id="visual" checked>
+          <span>Procurar também fotos semelhantes<small>Só para revisão. Ficam separadas das cópias idênticas.</small></span>
+        </label>
+        <button id="start" class="primary" hidden>Comparar<span data-icon="arrow"></span></button>
+      </div>
+      <p class="hint" id="notice" role="status" hidden></p>
+    </section>
+    <section id="progress" hidden>
+      <div class="heading"><h2 id="phase" role="status">A comparar</h2><button class="outline" id="cancel">Cancelar</button></div>
+      <progress id="meter" value="0" max="100" aria-labelledby="phase"></progress>
+      <p id="progressText"></p>
+      <small>Mantém a aplicação aberta até terminar.</small>
+    </section>
+    <section id="results" hidden>
+      <div class="heading">
+        <h1 tabindex="-1" id="resultsTitle">Resultados</h1>
+        <button class="outline" id="back"><span data-icon="plus"></span>Seleção</button>
+      </div>
+      <div class="totals" id="totals"></div>
+      <p class="hint" id="issues" hidden></p>
+      <div class="tabs" role="group" aria-label="Ver resultados">
+        <button data-tab="exact">Idênticos</button>
+        <button data-tab="similar">Semelhantes</button>
+        <button data-tab="all">Todos</button>
+      </div>
+      <div class="heading" id="actions"></div>
+      <div id="filters" hidden>
+        <input id="search" type="search" placeholder="Pesquisar pelo nome" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="Pesquisar pelo nome">
+        <select id="kind" aria-label="Tipo de ficheiro"><option value="all">Todos os tipos</option><option value="photo">Fotos</option><option value="video">Vídeos</option><option value="audio">Áudio</option></select>
+        <select id="order" aria-label="Ordenar por"><option value="recent">Mais recentes</option><option value="size">Maiores</option></select>
+      </div>
+      <div id="list"></div>
+      <div class="pages" id="pages"></div>
+      <div id="review" hidden>
+        <span id="marked" role="status"></span>
+        <button class="primary" id="reviewButton">Rever lista<span data-icon="arrow"></span></button>
+      </div>
+      <button class="quiet" id="reset">Limpar sessão</button>
+    </section>
+    <footer>
+      <p><span data-icon="shield"></span>Os originais ficam intactos. A análise é local.</p>
+      <button class="quiet" id="install"><span data-icon="phone"></span>Usar sem internet</button>
+    </footer>
+    <noscript>Ativa o JavaScript para comparar ficheiros neste dispositivo.</noscript>
+  </main>
+  <dialog id="dialog" aria-labelledby="dialogTitle">
+    <div class="heading"><h2 id="dialogTitle"></h2><button class="outline icon" id="close" aria-label="Fechar"><span data-icon="x"></span></button></div>
+    <div id="detail"></div>
+    <div id="choices"></div>
+  </dialog>
+</body>
+</html>

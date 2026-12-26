@@ -1047,3 +1047,6 @@ try {
 
   await stopVite(server.child)
 }
+
+// PR only. Validate the new service worker against an isolated origin before integration.
+await import('../ma-media/browser.e2e.mjs')
