@@ -1,0 +1,16 @@
+{
+  "name": "MA Media",
+  "short_name": "MA Media",
+  "description": "Encontra ficheiros idênticos e fotos semelhantes no teu dispositivo.",
+  "id": "/ma-media/",
+  "start_url": "/ma-media/",
+  "scope": "/ma-media/",
+  "display": "standalone",
+  "theme_color": "#f7f8f3",
+  "background_color": "#f7f8f3",
+  "lang": "pt-PT",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

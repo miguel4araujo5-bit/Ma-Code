@@ -13,3 +13,17 @@
 
 /ma-btc-alertas.webmanifest
   Cache-Control: no-cache, must-revalidate
+
+/ma-media
+  X-Robots-Tag: noindex, nofollow, noarchive, nosnippet
+  Cache-Control: no-cache, no-transform
+
+/ma-media/*
+  X-Robots-Tag: noindex, nofollow, noarchive, nosnippet
+  Cache-Control: no-cache, no-transform
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; media-src blob:; manifest-src 'self'; worker-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+
+/ma-media-sw.js
+  X-Robots-Tag: noindex
+  Cache-Control: no-cache, no-transform
+  Content-Security-Policy: default-src 'none'; connect-src 'self'
