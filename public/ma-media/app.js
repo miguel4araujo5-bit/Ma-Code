@@ -118,68 +118,167 @@ function notify(message) {
 }
 function screen(id) {
   for (const name of ['selection', 'results', 'progress']) $(name).hidden = name !== id
-  $('welcome').hidden = id !== 'selection' || items.length > 0
+  $('welcome').hidden = id !== 'selection' || batches.size > 0
   window.scrollTo(0, 0)
 }
+const selected = new Set()
+const typeLabels = { photo: 'Todas as fotos', video: 'Todos os vídeos', audio: 'Todo o áudio' }
+const supportsFolders = 'webkitdirectory' in $('folderInput')
+$('folders').hidden = !supportsFolders
+
+$('bulkHelp').onclick = () => {
+  const lines = []
+  if (supportsFolders) lines.push(
+    make('h3', '', 'Pasta inteira'),
+    make('p', '', 'Escolhe uma pasta. A aplicação inclui as fotos das subpastas. Para analisar só fotografias, deixa apenas “Todas as fotos” assinalado.')
+  )
+  if (isPhone) {
+    lines.push(
+      make('h3', '', 'Um álbum do iPhone'),
+      make('p', '', 'Na app Fotografias, abre o álbum e toca em Selecionar e depois em Selecionar tudo, se disponível. Em Partilhar, escolhe Guardar em Ficheiros e cria uma pasta em “No meu iPhone”. Esta opção cria cópias e ocupa espaço.'),
+      make('p', '', supportsFolders ? 'Volta ao MA Media, toca em Pasta inteira, entra nessa pasta e toca em Abrir. Escolhe só a pasta para evitar contar os originais e as cópias.' : 'Abre Ficheiros no MA Media e seleciona as cópias. O Safari a partir do iOS 18.4 permite escolher pastas.'),
+      make('p', '', 'O Safari só entrega os elementos que autorizas. A página não consegue selecionar toda a fototeca por ti.')
+    )
+  }
+  lines.push(make('h3', '', 'Várias seleções'),
+    make('p', '', 'Podes juntar fotos e vídeos em várias vezes. “Todas as fotos” inclui as fotografias de todos os grupos adicionados. Evita escolher duas vezes o mesmo ficheiro.'))
+  const trigger = supportsFolders ? 'folders' : 'photos'
+  modal('Selecionar todas as fotos', lines, [button(supportsFolders ? 'Pasta inteira' : 'Fotos e vídeos', () => {
+    dialog.close()
+    $(trigger).click()
+  }, 'primary')])
+}
+
+// Each control acts on its full group, including files outside the visible list.
 function select() {
-  items = [...batches.values()].flat()
+  const available = [...batches.values()].flat()
+  const groups = []
+  function toggle(list, title, parent) {
+    const box = document.createElement('input')
+    box.type = 'checkbox'
+    box.setAttribute('aria-label', title)
+    groups.push({ list, box })
+    box.onchange = () => {
+      for (const { id } of list) {
+        if (box.checked) selected.add(id)
+        else selected.delete(id)
+      }
+      update()
+    }
+    parent.append(box)
+  }
+  function update() {
+    for (const { list, box } of groups) {
+      const active = list.reduce((n, x) => n + Number(selected.has(x.id)), 0)
+      box.checked = active === list.length
+      box.indeterminate = active > 0 && active < list.length
+    }
+    items = available.filter(x => selected.has(x.id))
+    const n = items.length
+    const photos = items.reduce((n,x) => n + Number(x.kind === 'photo'), 0)
+    $('choiceTitle').textContent = available.length ? 'A tua seleção' : 'Escolhe o que queres analisar'
+    $('clear').hidden = $('start').hidden = $('types').hidden = !available.length
+    $('start').disabled = n < 2
+    $('startLabel').textContent = n < 2 ? 'Analisar' : 'Analisar ' + (n === photos ? fmt.format(n) + ' fotos' : count(n))
+    $('visual').disabled = available.length > 0 && photos < 2
+    $('selectionHint').textContent = !available.length ?
+      (supportsFolders ? 'A seleção de uma pasta inclui as subpastas. Também podes arrastar ficheiros para aqui.' : 'Podes juntar várias seleções ou arrastar os ficheiros para aqui.') :
+      fmt.format(n) + ' de ' + count(available.length) + (n < 2 ? '. Seleciona pelo menos dois.' : ' para analisar.')
+  }
   results = null
   marked.clear()
   keep.clear()
-  $('list').replaceChildren()
-  $('actions').replaceChildren()
-  $('pages').replaceChildren()
+  for (const name of ['list','actions','pages','batches','types']) $(name).replaceChildren()
   $('search').value = ''
   $('kind').value = 'all'
   $('order').value = 'recent'
-  $('choiceTitle').textContent = items.length ? count(items.length) : 'O que queres comparar?'
-  $('clear').hidden = $('start').hidden = !items.length
-  $('start').disabled = items.length < 2
-  $('selectionHint').textContent = items.length === 1 ? 'Escolhe mais um ficheiro para comparar.' :
-    items.length ? 'Podes adicionar mais ficheiros. Evita selecionar duas vezes o mesmo original.' :
-    'Escolhe pelo menos dois ficheiros. Podes juntar várias seleções.'
-  $('batches').replaceChildren()
   for (const [key, batch] of batches) {
     const line = make('div', 'batch')
-    const name = make('div', 'info', batch[0].batch)
-    name.append(make('small', '', count(batch.length) + ' · ' + size(batch.reduce((n, x) => n + x.file.size, 0))))
-    const remove = button('Retirar', () => { batches.delete(key); select() }, 'quiet')
+    const name = make('label', 'batchName')
+    if (batches.size > 1) toggle(batch, 'Incluir ' + batch[0].batch, name)
+    const info = make('span', 'info', batch[0].batch)
+    info.append(make('small', '', count(batch.length) + ' · ' + size(batch.reduce((n, x) => n + x.file.size, 0))))
+    name.append(info)
+    const remove = button('Retirar', () => {
+      for (const x of batch) selected.delete(x.id)
+      batches.delete(key)
+      select()
+    }, 'quiet')
     remove.setAttribute('aria-label', 'Retirar ' + batch[0].batch + ' da seleção')
     line.append(name, remove)
     $('batches').append(line)
   }
+  for (const [kind,title] of Object.entries(typeLabels)) {
+    const list = available.filter(x => x.kind === kind)
+    if (!list.length) continue
+    const option = make('label', 'type')
+    toggle(list, title, option)
+    option.append(title, make('span','',fmt.format(list.length)))
+    $('types').append(option)
+  }
+  update()
   notify('')
   screen('selection')
+}
+
+function include(files, name) {
+  if (!files.length || controller) return
+  const key = ++serial
+  const folder = files[0].webkitRelativePath?.split('/')[0]
+  const batch = (folder || name) + ' · ' + key
+  const valid = []
+  for (const file of files) {
+    const kind = mediaType(file)
+    if (!kind) continue
+    const id = key + '-' + valid.length
+    valid.push({ file, kind, batch, id })
+    selected.add(id)
+  }
+  if (valid.length) {
+    batches.set(key, valid)
+    select()
+  }
+  const skipped = files.length - valid.length
+  if (skipped) notify(count(skipped) + ' fora da seleção. Só são aceites fotos, vídeos e áudio com conteúdo.')
 }
 
 for (const [trigger, id, name] of [
   ['photos', 'mediaInput', 'Fotos e vídeos'], ['files', 'fileInput', 'Ficheiros'], ['folders', 'folderInput', 'Pasta']
 ]) {
   const input = $(id)
-  if (trigger === 'folders') $(trigger).hidden = isPhone || !('webkitdirectory' in input)
   $(trigger).onclick = () => input.click()
   input.onchange = () => {
-    const key = ++serial
     const files = Array.from(input.files)
     input.value = ''
-    if (!files.length) return
-    const batch = name + ' ' + key
-    const valid = []
-    for (const file of files) {
-      const kind = mediaType(file)
-      if (kind) valid.push({ file, kind, batch, id: key + '-' + valid.length })
-    }
-    if (valid.length) batches.set(key, valid)
-    select()
-    const skipped = files.length - valid.length
-    if (skipped) notify(count(skipped) + ' fora da seleção. Só são aceites fotos, vídeos e áudio com conteúdo.')
+    include(files, name)
   }
 }
+const target = $('selection')
+document.addEventListener('dragover', e => {
+  if (!Array.from(e.dataTransfer.types).includes('Files')) return
+  e.preventDefault()
+  if (!target.hidden && !dialog.open) target.classList.add('dragging')
+})
+document.addEventListener('dragleave', e => {
+  if (!e.relatedTarget) target.classList.remove('dragging')
+})
+document.addEventListener('drop', e => {
+  e.preventDefault()
+  target.classList.remove('dragging')
+  if (target.hidden || dialog.open) return
+  if (Array.from(e.dataTransfer.items).some(x => x.webkitGetAsEntry?.()?.isDirectory)) {
+    notify('Para incluir as subpastas, usa o botão Pasta inteira.')
+    return
+  }
+  include(Array.from(e.dataTransfer.files), 'Ficheiros arrastados')
+})
+select()
 $('clear').onclick = $('reset').onclick = () => {
   modal('Limpar sessão?', [make('p', '', 'A seleção e a lista de revisão serão esquecidas. Os originais ficam intactos.')], [
     button('Cancelar', () => dialog.close()),
     button('Limpar sessão', () => {
       dialog.close()
+      selected.clear()
       batches.clear()
       serial = 0
       select()
@@ -204,7 +303,7 @@ $('start').onclick = async () => {
     $('progressText').textContent = value
   }
   try {
-    const data = await compare(items, { signal: controller.signal, visual: $('visual').checked, report })
+    const data = await compare(items, { signal: controller.signal, visual: !$('visual').disabled && $('visual').checked, report })
     results = data
     marked.clear()
     keep.clear()

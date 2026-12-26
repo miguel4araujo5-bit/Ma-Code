@@ -1,17 +1,29 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 460 284" fill="none">
-<defs>
-<linearGradient id="sky" x2=".2" y2="1"><stop stop-color="#ffe3bd"/><stop offset=".95" stop-color="#ffc783"/></linearGradient>
-<linearGradient id="face" x1="0" y1="0" x2=".15" y2="1"><stop stop-color="#89d5aa"/><stop offset="1" stop-color="#49a888"/></linearGradient>
-<clipPath id="frame"><rect x="4" y="4" width="179" height="127" rx="6"/></clipPath>
-</defs>
-<ellipse cx="249" cy="247" rx="161" ry="15" fill="#092f2e" opacity=".37"/>
-<g stroke="#82b8a2" stroke-opacity=".37" stroke-dasharray="4 7" stroke-linecap="round"><ellipse transform="rotate(-15 242 138)" cx="242" cy="138" rx="211" ry="91"/><path d="M90 73c76-83 283-54 353 86"/></g>
-<path d="M112 87q1-12 15-12h70c17 0 20 22 37 22h122q16 0 14 16l-20 124-232 4Z" fill="#28826b"/>
-<g transform="rotate(12 300 104) translate(197 39)"><rect width="179" height="156" rx="9" fill="#e2ecdf"/><rect x="9" y="9" width="161" height="123" rx="3" fill="#70b4a1"/><path d="M9 99 97 40l73 50v42H9z" fill="#316f67"/><circle cx="140" cy="34" r="13" fill="#d0edc0"/></g>
-<g transform="rotate(-10 223 122) translate(126 42)"><rect width="197" height="165" rx="10" fill="#fffbed"/><g transform="translate(5 5)" clip-path="url(#frame)"><rect width="190" height="132" fill="url(#sky)"/><circle cx="120" cy="52" r="27" fill="#fff1ba"/><path d="M0 94 52 49l28 22 15-10 42 23 36-36 19 13v73H0" fill="#dc9160"/><path d="M0 88q44-25 87 2c37-10 61-26 105-18v62H0" fill="#6ba085"/><path d="m0 79 31-7 58 31 25-2 86-27v68H0" fill="#236e62"/><path d="m0 98 62 12 55 21H0" fill="#114c48"/><path d="M63 40q8-2 11 4 3-6 10-5m-37-8q6-1 8 3 2-4 7-4" stroke="#714b38" stroke-width="2" stroke-linecap="round"/></g></g>
-<path d="M103 134h83q9 0 17 10l7 8q5 7 19 7h115q9 0 11 11l13 65q3 14-13 14H135q-13 0-16-12L93 147q-3-13 10-13Z" fill="url(#face)" stroke="#aaddb7" stroke-width="2"/>
-<path d="M147 215h64m-62 9h43" stroke="#cfefd2" stroke-width="4" stroke-linecap="round"/>
-<g transform="translate(324 210) rotate(-5)"><circle r="39" fill="#fcf5dd" stroke="#1b6658" stroke-width="5"/><path d="m-15 0 10 11L16-12" stroke="#237560" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/></g>
-<path d="M63 96q0 14-14 14 14 0 14 14 0-14 14-14-14 0-14-14m340 23q0 11-11 11 11 0 11 11 0-11 11-11-11 0-11-11" fill="#ffe2a5"/>
-<circle cx="99" cy="63" r="4" fill="#d4e4b7"/><circle cx="409" cy="192" r="3" fill="#7dbea8"/>
+  <defs>
+    <linearGradient id="sky" x2=".23" y2="1"><stop stop-color="#172164"/><stop offset=".59" stop-color="#7667db"/><stop offset="1" stop-color="#fbb4c7"/></linearGradient>
+    <linearGradient id="border" x2="1" y2=".6"><stop stop-color="#a5f3fc"/><stop offset=".5" stop-color="#38bdf8"/><stop offset="1" stop-color="#a78bfa"/></linearGradient>
+    <linearGradient id="ridge" x2=".7" y2=".6"><stop stop-color="#55def6"/><stop offset="1" stop-color="#3457db"/></linearGradient>
+    <linearGradient id="badge" x2="1" y2="1"><stop stop-color="#06b6d4"/><stop offset="1" stop-color="#7045ea"/></linearGradient>
+    <clipPath id="crop"><rect x="12" y="12" width="232" height="160" rx="13"/></clipPath>
+    <g id="photo">
+      <rect width="256" height="184" rx="22" fill="#0d162d" stroke="url(#border)" stroke-width="2"/>
+      <g clip-path="url(#crop)">
+        <rect width="256" height="184" fill="url(#sky)"/>
+        <circle cx="171" cy="81" r="28" fill="#f5f3ff"/>
+        <path d="M0 115l46-40 35 24 23-14 51 23 76-49 24 9v116H0" fill="#34328e"/>
+        <path d="M0 133l91-75 64 53 30-16 71 33v56H0" fill="url(#ridge)"/>
+        <path d="M0 133l91-75-4 21-21 18-13 33 47 19L0 168" fill="#99e7ff" opacity=".4"/>
+        <path d="M0 94l57 20 62 35 70-36 67-24v95H0" fill="#17235d"/>
+        <path d="M0 142q70 21 145-9l24-5-50 38 137-55v73H0" fill="#0a1636"/>
+        <path d="M39 49h5m-2.5-2.5v5M126 38h6m-3-3v6m79 3h4m-2-2v4" stroke="#fff" stroke-linecap="round"/>
+      </g>
+    </g>
+  </defs>
+  <ellipse cx="230" cy="144" rx="219" ry="88" stroke="#67e8f9" stroke-opacity=".25" stroke-dasharray="2 8" transform="rotate(-18 230 144)"/>
+  <use href="#photo" transform="translate(155 27) rotate(12 128 92)" opacity=".72"/>
+  <use href="#photo" transform="translate(62 62) rotate(-9 128 92)"/>
+  <circle cx="310" cy="201" r="38" fill="#0a1024" stroke="url(#border)" stroke-width="2.5"/>
+  <circle cx="310" cy="201" r="31" fill="url(#badge)"/>
+  <path d="m297 201 9 9 17-19" stroke="#fff" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M64 32q0 15-15 15 15 0 15 15 0-15 15-15-15 0-15-15m330 183q0 11-11 11 11 0 11 11 0-11 11-11-11 0-11-11" fill="#a5f3fc"/>
 </svg>

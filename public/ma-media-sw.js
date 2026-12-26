@@ -1,7 +1,7 @@
 // This service worker never receives File objects or scan data. Bump the
 // cache name on every shell change. Do not touch other MA-CODE caches.
 const prefix = 'ma-media-shell-'
-const cacheName = prefix + '1'
+const cacheName = prefix + '2'
 const root = '/ma-media/'
 const assets = ['', 'app.js', 'scan.js', 'style.css', 'mark.svg', 'scene.svg',
   'app.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'].map(name => root + name)
