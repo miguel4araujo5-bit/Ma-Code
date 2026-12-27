@@ -47,7 +47,8 @@ h3{font-size:18px;line-height:1.35;letter-spacing:-.02em}
 .sources{margin-top:21px;flex-wrap:wrap}
 .sources button{flex:auto;min-height:58px}
 #photos{flex-grow:1.35}
-#manage{margin-top:12px;width:100%;color:#cffafe;border-color:#67e8f940}
+#manage{margin-top:22px;width:100%}
+#manage:not([hidden])+.sources{margin-top:12px}
 #macStart>p{max-width:730px;line-height:1.5;color:#cbd5e1;margin-top:10px}
 #macStart .hint,#macExport .hint{font-size:14px;color:var(--sub)}
 .macActions{display:flex;flex-wrap:wrap;gap:12px;margin:21px 0 14px}
@@ -119,6 +120,13 @@ progress{accent-color:var(--accent);display:block;width:100%;margin:24px 0 10px}
 .tabs{padding:5px;background:#ffffff0e;gap:4px;margin:18px 0 15px}
 .tabs button{flex:1;padding-inline:3px;min-width:0;color:#bbcee2}
 .tabs [aria-pressed=true]{background:var(--soft);color:#cffafe;border-color:#67e8f936}
+#phoneDelete{border:1px solid #67e8f942;background:#22d3ee0f;border-radius:20px;padding:18px 20px;margin:16px 0}
+#phoneDelete h2{font-size:19px}
+#phoneDelete p{margin:8px 0;line-height:1.45;color:#cbd5e1}
+#phoneDelete ol,#names{margin:0;padding-left:22px;line-height:1.7}
+#phoneDelete .hint{font-size:14px;color:var(--sub);margin-bottom:0}
+#detail .warn{color:#fcd69a}
+#names{font-size:14px;overflow-wrap:anywhere;max-height:240px;overflow-y:auto}
 #actions{margin:12px 0;scroll-margin:12px}
 #actions .hint{margin:0;flex:1}
 #filters{display:flex;flex-wrap:wrap;margin:16px 0}
@@ -137,6 +145,7 @@ canvas{width:100%;height:100%;object-fit:cover}
 .pages{justify-content:center;padding:10px 0}
 #review{position:sticky;bottom:max(8px,env(safe-area-inset-bottom));border:1px solid #25435d;padding:10px 14px;background:#0f1b2d;box-shadow:0 8px 30px #0007;margin:16px 0;font-weight:600;font-size:15px}
 #review button{flex:none;min-height:46px}
+#review>span{margin-right:auto}
 #reset{display:flex;margin:5px auto}
 #results button{scroll-margin-bottom:100px}
 dialog{color:inherit;padding:0 24px 20px;width:min(550px,94vw);max-height:88vh;max-height:88dvh;overscroll-behavior:contain}
