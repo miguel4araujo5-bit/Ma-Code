@@ -146,3 +146,14 @@ test('offline allowlist, cache isolation, readiness, no cached media or unrelate
   await runEvent('message',msg)
   assert.equal(ready,false)
 })
+
+test('Mac transfer uses the exact same fingerprint across chunk boundaries', async () => {
+  const { fingerprint } = await import('../../public/ma-media/scan.js')
+  const signal = new AbortController().signal
+  for (const length of [1,65536,65537,65536+2097152+1]) {
+    const file = new File([new Uint8Array(length).fill(156)],'a.png')
+    const identical = await compare([{id:'a',file},{id:'b',file}],{signal,visual:false})
+    assert.equal(await fingerprint(file,signal),identical.prints.get(identical.exact[0]))
+    await assert.rejects(fingerprint(file,AbortSignal.abort()), {name:'AbortError'})
+  }
+})
