@@ -125,7 +125,7 @@ function help() {
     text('Em «Rever lista», podes guardar a lista neste navegador ou exportá-la em .txt. A gravação local é opcional. Desativa-a para retirar a lista do armazenamento sem perder a revisão atual.'),
     title('Apagar uma foto'),
     ...(macReader ? [text('Para apagar em lote, abre a aplicação MA Media no Mac e escolhe «Pastas do Mac». Marca as cópias, confere o que fica e confirma no aviso do Mac. O Safari só permite analisar.')] : []),
-    text('No iPhone, a eliminação é feita em Fotografias ou por um atalho que configures. No computador, usa “Abrir pasta com opção de apagar” num navegador compatível. A eliminação pode ser definitiva. Marcar para revisão nunca apaga ficheiros.'),
+    text('No iPhone, usa Fotografias → Utilitários → Duplicados para combinar os duplicados detetados pelo próprio iPhone. No computador, usa “Abrir pasta com opção de apagar” num navegador compatível. A eliminação pode ser definitiva. Marcar para revisão nunca apaga ficheiros.'),
     text('Antes de remover uma cópia, verifica se consegues abrir o exemplar a manter. Inclui os vídeos e os ficheiros de edição na seleção para ajudar a identificar conjuntos. Não é possível detetar um acompanhante que o sistema não entregou.')
   ])
 }
@@ -946,31 +946,10 @@ function removeButton(item, kept, group) {
     const content = [pair]
     if (!group) content.unshift(message('São fotos diferentes. Podes perder uma imagem única. Confere ambas antes de decidir.'))
     if (phone) {
-      content.push(message('O Safari não pode apagar da Fototeca. Abre a app Fotografias, confirma a imagem e o nome em ⓘ e toca no Lixo. Se tiveres dúvidas, cancela.'))
-      if (group) content.push(message('Para apagar todas as repetidas de uma vez, usa o álbum Duplicados, em Coleções.'))
-      const setup = make('details'), steps = make('ol')
-      for (const step of [
-        'Na app Atalhos, cria um atalho chamado “MA Media Rever”.',
-        'Adiciona “Encontrar fotografias”. Filtra pelo nome que contém a variável “Entrada do atalho”.',
-        'Adiciona “Selecionar da lista” com seleção múltipla desligada e depois “Vista rápida”.',
-        'Adiciona “Mostrar aviso” com a opção de cancelar. Por fim, em “Apagar fotografias”, usa apenas o elemento selecionado na lista.'
-      ]) steps.append(make('li', '', step))
-      setup.append(make('summary', '', 'Usar um atalho (opcional)'), steps,
-        message('Se já criaste “MA Media Rever”, podes executar o atalho com o nome sem extensão. Escolhe uma foto e confirma no iPhone. O resultado não é comunicado a esta página.'))
-      content.push(setup)
-      const stem = item.name.replace(/\.[^.]+$/, '')
-      const actions = [cancel]
-      if (stem.trim() && navigator.clipboard?.writeText) {
-        const copy = button('Copiar nome', async () => {
-          try { await navigator.clipboard.writeText(stem); copy.textContent = 'Nome copiado' }
-          catch { copy.textContent = 'Mantém o dedo sobre o nome para copiar' }
-        }, 'primary')
-        actions.push(copy)
-      }
-      if (stem.trim()) setup.append(button('Executar atalho', () => {
-        location.href = 'shortcuts://run-shortcut?name=MA%20Media%20Rever&input=text&text=' + encodeURIComponent(stem)
-      }))
-      modal('Apagar no iPhone', content, actions)
+      content.push(message('O Safari não pode apagar da Fototeca. A seleção do MA Media não é enviada para Fotografias.'))
+      if (group) content.push(message('Em Fotografias → Utilitários → Duplicados, seleciona os grupos e toca em Combinar. Os grupos podem ser diferentes dos do MA Media. Revê-os antes de confirmar.'))
+      else content.push(message('Abre Fotografias, verifica visualmente a imagem e elimina apenas a fotografia que queres remover.'))
+      modal('Apagar no iPhone', content, [cancel])
       return
     }
     if (!direct) {
@@ -994,11 +973,11 @@ const reason = error => reasons[error.name] || reasons[error.message] || 'Não f
 
 // Marked copies in folders opened with permission, each with the file that stays.
 function deletable() {
-  if (!results || $('results').hidden) return []
+  if (!results || !plan || $('results').hidden || isPhone || macReader) return []
   const jobs = []
   for (const group of results.exact) {
     const kept = keeperOf(group)
-    if (!kept.access || treated.has(kept.id) || marked.has(kept.id)) continue
+    if (!results.prints.get(group) || !kept.access || treated.has(kept.id) || marked.has(kept.id)) continue
     for (const item of group) if (item !== kept && item.access && marked.has(item.id) && plan.safe.has(item.id) &&
       !item.pair && !item.uncertain && !treated.has(item.id)) jobs.push({ item, kept, group })
   }
@@ -1067,6 +1046,7 @@ async function deleteFiles(jobs) {
   if (!gone.length) {
     screen('results')
     if (failed.length) modal('Não foi possível apagar', [...new Set(failed.map(({ error }) => reason(error)))].map(value => make('p', '', value)))
+    else if (task.signal.aborted) modal('Operação cancelada', [make('p', '', 'Nenhum ficheiro foi apagado.')])
     return
   }
   const out = new Set(gone.map(({ item }) => item))
