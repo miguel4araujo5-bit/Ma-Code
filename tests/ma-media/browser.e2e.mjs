@@ -600,16 +600,31 @@ try {
     console.log('MA Media explicit removal of similar and exact photos in an isolated directory OK')
   }
 
-  // Safari on macOS has no writable directory handles. Export only the current
-  // choices. UI and downloaded data must distinguish two files with one name.
+  // Safari on macOS has no writable directory handles. The Mac launcher
+  // comes before selection and can only ask for a folder. Web review never downloads a plan.
   {
     const context=await browser.newContext({locale:'pt-PT',userAgent:'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/18.4 Safari/605.1.15'})
     await context.addInitScript(()=>{Object.defineProperty(window,'showDirectoryPicker',{value:undefined})})
     const page=await context.newPage(), errors=[]
     page.setDefaultTimeout(9000)
     page.on('pageerror',e=>errors.push(e.message))
+    const downloads=[]
+    page.on('download',d=>downloads.push(d))
     await page.goto(base+'/ma-media/')
+    await page.locator('#macStart').waitFor()
+    assert.equal(await page.locator('#selection').isVisible(),false)
+    assert.equal(await page.locator('#review').isVisible(),false)
+    assert.equal(await page.locator('#openMac').getAttribute('href'),'macode-media://pastas')
+    // Do not launch external programs during browser tests.
+    await page.locator('#openMac').evaluate(a=>a.addEventListener('click',e=>e.preventDefault()))
+    await page.click('#openMac')
+    await page.locator('#macFallback').waitFor()
+    await page.click('#readOnly')
     await page.locator('#macNote').waitFor()
+    await page.click('#macBack')
+    await page.click('#readOnly')
+    assert.equal(await page.locator('#macStart').isVisible(),false)
+    assert.equal(await page.locator('#toMac').count(),0)
     await page.evaluate(async()=>{
       const canvas=document.createElement('canvas'), ctx=canvas.getContext('2d')
       canvas.width=canvas.height=100
@@ -627,16 +642,25 @@ try {
       input.dispatchEvent(new Event('change'))
     })
     await page.click('#start')
-    await page.getByText('Marcar todas as cópias').click()
-    assert.equal(await page.locator('#marked').innerText(),'1 ficheiro para o Lixo')
+    await page.getByText('Marcar todas para rever').click()
+    assert.equal(await page.locator('#marked').innerText(),'1 ficheiro para rever')
     await page.click('[data-tab=similar]')
     const choose=page.locator('.similar .item',{hasText:'Ma-Code-main-8/'}).locator('.danger')
     await choose.click()
-    assert.equal(await page.locator('#marked').innerText(),'2 ficheiros para o Lixo')
-    await page.click('#toMac')
+    assert.equal(await page.locator('#marked').innerText(),'2 ficheiros para rever')
+    await page.click('#reviewButton')
+    assert.equal(await page.locator('#dialogTitle').innerText(),'Rever 2 ficheiros')
+    assert.match(await page.locator('#detail').innerText(),/Ma-Code-main-8/)
+    await page.click('#close')
+    assert.deepEqual(downloads,[])
+    assert.equal(await page.locator('#exportMac').isVisible(),false)
+    // A legacy plan can only be exported explicitly, separately from the review.
+    await page.click('#macExport summary')
+    await page.click('#exportMac')
     await page.getByRole('button',{name:'Cancelar'}).click()
-    await page.click('#toMac')
-    const [download]=await Promise.all([page.waitForEvent('download'),page.getByText('Guardar seleção para o Mac').click()])
+    assert.deepEqual(downloads,[])
+    await page.click('#exportMac')
+    const [download]=await Promise.all([page.waitForEvent('download'),page.getByText('Guardar .mamedia').click()])
     assert.equal(download.suggestedFilename(),'MA-Media.mamedia')
     const doc=JSON.parse(readFileSync(await download.path(),'utf8'))
     assert.equal(doc.format,'ma-media-1')
@@ -648,9 +672,14 @@ try {
     assert.equal(close.a.hash,same.a.hash)
     assert.notEqual(close.b.hash,close.a.hash)
     assert.deepEqual(Object.keys(close.b).sort(),['hash','path','size'])
+    assert.equal(downloads.length,1)
+    await page.click('#reset')
+    await page.getByRole('button',{name:'Apagar também a lista'}).click()
+    await page.locator('#macStart').waitFor()
+    assert.equal(await page.locator('#selection').isVisible(),false)
     assert.deepEqual(errors,[])
     await context.close()
-    console.log('MA Media macOS Safari selection, two paths, explicit similar choice and local export OK')
+    console.log('MA Media macOS launcher, read-only review without downloads and separate optional export OK')
   }
 
   // Someone who already opened the application gets the next version.
