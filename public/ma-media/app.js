@@ -1,4 +1,6 @@
-import { compare, decodePhoto, markCopies, mediaType, repeatedBytes } from './scan.js'
+import { compare, decodePhoto, repeatedBytes } from './scan.js'
+import { checkEdits, chooseKeepers, inLibrary, linkConfirmed, partners, placeOf, readFolder, readPick, repeated, safeCopies } from './picks.js'
+import { load, merge, pending, storageKey, store, toText } from './list.js'
 
 const $ = id => document.getElementById(id)
 const make = (tag, className = '', text = '') => {
@@ -43,39 +45,62 @@ function size(n) {
   return fmt.format(n) + ' ' + ['B','kB','MB','GB','TB'][u]
 }
 const count = n => n === 1 ? '1 ficheiro' : fmt.format(n) + ' ficheiros'
-const date = file => file.lastModified ? dates.format(file.lastModified) : 'Sem data'
-const pathOf = item => item.file.webkitRelativePath || item.file.name
-const labelOf = item => item.batch + ' · ' + pathOf(item)
+const date = item => item.date ? dates.format(item.date) : 'Sem data'
+const labelOf = item => item.name + ' · ' + placeOf(item)
 const batches = new Map()
-const keep = new Map()
+let keep = new Map()
 let items = [], results, tab, page, serial = 0, controller
 let marked = new Set()
+const newSession = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 6)
+let list = load(), session = newSession(), saveError = ''
+let remember = list.length > 0
+const treated = new Set()
+const expanded = new WeakMap()
+let plan
 const dialog = $('dialog')
 let previewURL
 function modal(title, elements, actions = []) {
+  $('rememberBox').hidden = true
   $('dialogTitle').textContent = title
   $('detail').replaceChildren(...elements)
   $('choices').replaceChildren(...actions)
   if (!dialog.open) dialog.showModal()
   dialog.scrollTop = 0
 }
+// Resolves with the chosen value, or undefined when the dialog is closed.
+const ask = (title, elements, choices) => new Promise(resolve => {
+  let answer
+  modal(title, elements, choices.map(([text, value, cls]) => button(text, () => { answer = value; dialog.close() }, cls)))
+  dialog.addEventListener('close', () => resolve(answer), { once: true })
+})
 $('close').onclick = () => dialog.close()
 dialog.onclose = () => {
+  if (dialog.open) return
   $('detail').replaceChildren()
   $('choices').replaceChildren()
   if (previewURL) URL.revokeObjectURL(previewURL)
   previewURL = null
 }
 function help() {
+  const text = value => make('p', '', value), title = value => make('h3', '', value)
+  const phone = [
+    title('No iPhone'),
+    text('No Safari, escolhe Partilhar e depois Adicionar ao ecrã principal. Abre o ícone com internet uma vez e espera por “Pronto offline”. Se os dados do site forem limpos, volta a abri-lo com internet.'),
+    text('A partir do iOS 18.4 podes escolher uma pasta inteira em Ficheiros. Em Fotografias, o sistema só disponibiliza os elementos que selecionares.')
+  ], mac = [
+    title('No Mac'),
+    text('Arrasta pastas ou ficheiros para a janela. Para a abrir como aplicação, no Safari escolhe Ficheiro e depois Adicionar à Dock (macOS Sonoma ou posterior). No Chrome ou no Edge, usa o botão de instalar na barra de endereço.'),
+    text('A fototeca da app Fotografias não pode ser aberta por uma página. Exporta primeiro as fotos para uma pasta.')
+  ]
   modal('Usar o MA Media', [
-    make('h3', '', 'No iPhone'),
-    make('p', '', 'No Safari, escolhe Partilhar e depois Adicionar ao ecrã principal. Abre o ícone com internet uma vez e espera por “Pronto offline”. Se os dados do site forem limpos, volta a abri-lo com internet.'),
-    make('h3', '', 'Escolher e comparar'),
-    make('p', '', 'Escolhe fotos, vídeos ou ficheiros, incluindo áudio. Podes juntar várias seleções. Evita escolher duas vezes o mesmo ficheiro. O sistema pode converter algumas fotos ao selecioná-las.'),
-    make('p', '', 'A aplicação compara o conteúdo recebido. Os grupos idênticos têm o mesmo tamanho e a mesma assinatura SHA-256 em todos os blocos. As fotos semelhantes são sugestões visuais para conferires.'),
-    make('h3', '', 'O que fica no dispositivo'),
-    make('p', '', 'Apenas a aplicação fica guardada para uso offline. Os ficheiros e resultados ficam nesta sessão. Não há envio para o MA-CODE. Um ficheiro do iCloud ou de outro serviço pode precisar de internet para ser aberto pelo sistema.'),
-    make('p', '', 'Podes guardar uma lista de revisão no dispositivo. Nenhum original é movido ou apagado. Confirma as cópias na app Fotos ou Ficheiros antes de decidir o que fazer.')
+    ...isPhone ? [...phone, ...mac] : [...mac, ...phone],
+    title('Escolher e comparar'),
+    text('Escolhe fotos, vídeos ou ficheiros, incluindo áudio. Podes juntar várias seleções. Se um ficheiro parecer repetido na seleção, a aplicação pergunta antes de o contar. O sistema pode converter algumas fotos ao selecioná-las.'),
+    text('A aplicação compara o conteúdo recebido. Os grupos idênticos têm o mesmo tamanho e a mesma assinatura SHA-256 em todos os blocos. As fotos semelhantes são sugestões visuais para conferires.'),
+    title('O que fica no dispositivo'),
+    text('A aplicação fica disponível offline. A seleção e as pré-visualizações ficam apenas nesta sessão. A análise é local e o MA-CODE não recebe os teus ficheiros. O sistema pode precisar de internet para abrir um ficheiro do iCloud.'),
+    text('Em «Rever lista», podes guardar a lista neste navegador ou exportá-la em .txt. A gravação local é opcional. Desativa-a para retirar a lista do armazenamento sem perder a revisão atual. A aplicação não move nem apaga originais.'),
+    text('Antes de remover uma cópia, verifica se consegues abrir o exemplar a manter. Inclui os vídeos e os ficheiros de edição na seleção para ajudar a identificar conjuntos. Não é possível detetar um acompanhante que o sistema não entregou.')
   ])
 }
 $('help').onclick = $('install').onclick = help
@@ -85,6 +110,9 @@ async function offline() {
   const status = $('offline')
   status.textContent = 'Só nesta sessão'
   if (!('serviceWorker' in navigator)) return
+  // The screen still runs the previous files when a newer worker takes over.
+  const running = navigator.serviceWorker.controller
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (running) $('update').hidden = false })
   try {
     const registration = await navigator.serviceWorker.register('/ma-media-sw.js', { scope: '/ma-media' })
     // Another app can have a registration at the origin root. Ask only ours.
@@ -111,6 +139,13 @@ async function offline() {
   } catch { /* Cache access can be disabled in a private tab. */ }
 }
 offline()
+$('updateButton').onclick = () => {
+  if (!batches.size && !list.length) { location.reload(); return }
+  const status = !list.length ? '' : remember && !saveError ? ' A lista está guardada.' : ' Vais perder a lista que ainda não guardaste.'
+  modal('Atualizar agora?', [make('p', '', 'A seleção atual será esquecida.' + status)], [
+    button('Mais tarde', () => dialog.close()), button('Atualizar', () => location.reload(), 'primary')
+  ])
+}
 
 function notify(message) {
   $('notice').hidden = !message
@@ -119,6 +154,7 @@ function notify(message) {
 function screen(id) {
   for (const name of ['selection', 'results', 'progress']) $(name).hidden = name !== id
   $('welcome').hidden = id !== 'selection' || batches.size > 0
+  refreshList()
   window.scrollTo(0, 0)
 }
 const selected = new Set()
@@ -141,7 +177,7 @@ $('bulkHelp').onclick = () => {
     )
   }
   lines.push(make('h3', '', 'Várias seleções'),
-    make('p', '', 'Podes juntar fotos e vídeos em várias vezes. “Todas as fotos” inclui as fotografias de todos os grupos adicionados. Evita escolher duas vezes o mesmo ficheiro.'))
+    make('p', '', 'Podes juntar fotos e vídeos em várias vezes. “Todas as fotos” inclui as fotografias de todos os grupos adicionados. Se um ficheiro parecer repetido, a aplicação pergunta antes de o contar.'))
   const trigger = supportsFolders ? 'folders' : 'photos'
   modal('Selecionar todas as fotos', lines, [button(supportsFolders ? 'Pasta inteira' : 'Fotos e vídeos', () => {
     dialog.close()
@@ -182,12 +218,11 @@ function select() {
     $('startLabel').textContent = n < 2 ? 'Analisar' : 'Analisar ' + (n === photos ? fmt.format(n) + ' fotos' : count(n))
     $('visual').disabled = available.length > 0 && photos < 2
     $('selectionHint').textContent = !available.length ?
-      (supportsFolders ? 'A seleção de uma pasta inclui as subpastas. Também podes arrastar ficheiros para aqui.' : 'Podes juntar várias seleções ou arrastar os ficheiros para aqui.') :
+      (supportsFolders ? 'A seleção de uma pasta inclui as subpastas. ' : '') +
+        (isPhone ? 'Podes juntar várias seleções.' : 'Também podes arrastar pastas e ficheiros para aqui.') :
       fmt.format(n) + ' de ' + count(available.length) + (n < 2 ? '. Seleciona pelo menos dois.' : ' para analisar.')
   }
   results = null
-  marked.clear()
-  keep.clear()
   for (const name of ['list','actions','pages','batches','types']) $(name).replaceChildren()
   $('search').value = ''
   $('kind').value = 'all'
@@ -221,76 +256,191 @@ function select() {
   screen('selection')
 }
 
-function include(files, name) {
-  if (!files.length || controller) return
-  const key = ++serial
-  const folder = files[0].webkitRelativePath?.split('/')[0]
-  const batch = (folder || name) + ' · ' + key
-  const valid = []
-  for (const file of files) {
-    const kind = mediaType(file)
-    if (!kind) continue
-    const id = key + '-' + valid.length
-    valid.push({ file, kind, batch, id })
-    selected.add(id)
+const photoLibrary = 'Fotos e vídeos'
+// Two folders can share a name, such as one on the Mac and its copy on a disk.
+function unique(name) {
+  const used = new Set([...batches.values()].map(batch => batch[0].batch))
+  for (const group of list) for (const item of [group.keep, ...group.copies]) {
+    used.add(item.place.split('/')[0])
   }
-  if (valid.length) {
-    batches.set(key, valid)
+  let text = name
+  for (let n = 2; used.has(text); n++) text = name + ' (' + n + ')'
+  return text
+}
+function askRepeated({ folder, from, places, items: again }) {
+  const one = again.size === 1, total = count(again.size)
+  const where = [...places].map(place => '“' + place + '”').join(', ')
+  if (folder) return ask('É a mesma pasta?', [
+    make('p', '', '“' + from + '” parece já estar na seleção' + (where === '“' + from + '”' ? '' : ', em ' + where) + ': ' +
+      total + (one ? ' tem' : ' têm') + ' o mesmo nome e tamanho.'),
+    make('p', '', 'Se for a mesma, cada ficheiro apareceria como cópia de si próprio. Se for outra, por exemplo num disco externo, junta-a para comparar.')
+  ], [['É outra pasta', 'other'], ['É a mesma pasta', 'same', 'primary']])
+  const names = [...again].slice(0, 3).map(x => x.name).join(', ') + (again.size > 3 ? ' e mais ' + fmt.format(again.size - 3) : '')
+  return ask(one ? 'É o mesmo ficheiro?' : 'São os mesmos ficheiros?', [
+    make('p', '', total + (from ? ' de “' + from + '”' : '') + (one ? ' parece' : ' parecem') + ' já estar na seleção, em ' + where + ': ' + names + '.'),
+    make('p', '', one ? 'Se for o mesmo, apareceria como cópia de si próprio. Se for outra cópia, junta-a para comparar.' :
+      'Se forem os mesmos, apareceriam como cópias de si próprios. Se forem outras cópias, junta-as para comparar.')
+  ], [[one ? 'É outra cópia' : 'São outras cópias', 'other'], [one ? 'É o mesmo' : 'São os mesmos', 'same', 'primary']])
+}
+// Adds one folder or a set of loose files, [{ file, path }], and tells what stayed out.
+async function add(files, name, since) {
+  const key = ++serial
+  const folder = files[0].path.includes('/') ? files[0].path.normalize().split('/')[0] : ''
+  let picked = readPick(files, { key, batch: unique(folder || name + ' ' + key), photos: isPhone && name === photoLibrary, since })
+  // Hidden system files, such as .DS_Store, are not worth a message.
+  const quiet = files.filter(({ path }) => inLibrary(path) || /(^|\/)\./.test(path)).length
+  const result = { library: files.some(({ path }) => inLibrary(path)), skipped: files.length - picked.length - quiet }
+  const gone = new Map()
+  for (const question of repeated([...batches.values()].flat(), picked)) {
+    for (const item of gone.keys()) question.items.delete(item)
+    if (!question.items.size) continue
+    const answer = await askRepeated(question)
+    if (!answer) return { cancelled: true }
+    if (answer === 'same') for (const item of question.items) gone.set(item, question.matches.get(item))
+  }
+  // Only commit links after every question, so Cancel never changes earlier picks.
+  const changed = linkConfirmed(gone)
+  if (changed.size) {
+    for (const id of changed) marked.delete(id)
+    list = list.map(group => group.session !== session ? group : {
+      ...group, copies: group.copies.filter(x => !changed.has(x.id))
+    }).filter(group => group.copies.length)
+    persist()
+  }
+  picked = picked.filter(item => !gone.has(item))
+  if (picked.length) {
+    batches.set(key, picked)
+    for (const { id } of picked) selected.add(id)
     select()
   }
-  const skipped = files.length - valid.length
-  if (skipped) notify(count(skipped) + ' fora da seleção. Só são aceites fotos, vídeos e áudio com conteúdo.')
+  return { ...result, again: gone.size }
 }
-
+function tell(results, more = '') {
+  const sum = name => results.reduce((n, result) => n + (result[name] || 0), 0)
+  const again = sum('again'), skipped = sum('skipped'), failed = sum('failed')
+  notify([
+    results.some(x => x.cancelled) && (results.length > 1 ? 'Uma das pastas não foi acrescentada.' : 'Nada foi acrescentado à seleção.'),
+    again && count(again) + (again === 1 ? ' já estava na seleção e não foi contado outra vez.' : ' já estavam na seleção e não foram contados outra vez.'),
+    results.some(x => x.library) && 'A fototeca da app Fotografias ficou de fora: exporta primeiro as fotos para uma pasta.',
+    skipped && count(skipped) + ' fora da seleção. Só são aceites fotos, vídeos e áudio com conteúdo.',
+    failed && 'Não foi possível abrir ' + fmt.format(failed) + (failed === 1 ? ' item.' : ' itens.'), more
+  ].filter(Boolean).join(' '))
+}
+let opened
 for (const [trigger, id, name] of [
-  ['photos', 'mediaInput', 'Fotos e vídeos'], ['files', 'fileInput', 'Ficheiros'], ['folders', 'folderInput', 'Pasta']
+  ['photos', 'mediaInput', photoLibrary], ['files', 'fileInput', 'Ficheiros'], ['folders', 'folderInput', 'Ficheiros']
 ]) {
   const input = $(id)
-  $(trigger).onclick = () => input.click()
-  input.onchange = () => {
-    const files = Array.from(input.files)
+  $(trigger).onclick = () => { opened = Date.now(); input.click() }
+  input.onchange = async () => {
+    const files = Array.from(input.files, file => ({ file, path: file.webkitRelativePath || file.name }))
     input.value = ''
-    include(files, name)
+    if (!files.length || controller) return
+    const loose = trigger === 'folders' && !files.some(({ path }) => path.includes('/'))
+    tell([await add(files, name, opened)], loose ? 'O sistema entregou ficheiros soltos em vez de uma pasta.' : '')
   }
 }
+
+// Files and folders dropped on the window. Without this, the browser would open
+// the file in place of the application.
 const target = $('selection')
-document.addEventListener('dragover', e => {
-  if (!Array.from(e.dataTransfer.types).includes('Files')) return
-  e.preventDefault()
-  if (!target.hidden && !dialog.open) target.classList.add('dragging')
+let dragged, dragTimer
+const hasFiles = event => event.dataTransfer?.types.includes('Files')
+function dragging(on) {
+  clearTimeout(dragTimer)
+  target.classList.toggle('dragging', on)
+  if (on) dragTimer = setTimeout(() => { dragging(false); dragged = undefined }, 500)
+}
+for (const type of ['dragenter', 'dragover']) document.addEventListener(type, event => {
+  if (!hasFiles(event)) return
+  event.preventDefault()
+  const ready = !target.hidden && !dialog.open
+  event.dataTransfer.dropEffect = ready ? 'copy' : 'none'
+  if (ready) { dragged ??= Date.now(); dragging(true) }
 })
-document.addEventListener('dragleave', e => {
-  if (!e.relatedTarget) target.classList.remove('dragging')
-})
-document.addEventListener('drop', e => {
-  e.preventDefault()
-  target.classList.remove('dragging')
-  if (target.hidden || dialog.open) return
-  if (Array.from(e.dataTransfer.items).some(x => x.webkitGetAsEntry?.()?.isDirectory)) {
-    notify('Para incluir as subpastas, usa o botão Pasta inteira.')
-    return
+document.addEventListener('drop', async event => {
+  if (!hasFiles(event)) return
+  event.preventDefault()
+  const since = dragged
+  dragged = undefined
+  dragging(false)
+  if (target.hidden || dialog.open || controller) return
+  // The list is only valid during the event: take everything before waiting.
+  const entries = Array.from(event.dataTransfer.items, item => ({ entry: item.webkitGetAsEntry?.(), file: item.getAsFile() }))
+  const loose = entries.filter(({ entry, file }) => file && !entry?.isDirectory).map(({ file }) => ({ file, path: file.name }))
+  const folders = entries.filter(({ entry }) => entry?.isDirectory).map(({ entry }) => entry)
+  const picks = loose.length ? [{ files: loose }] : []
+  let cancelled
+  try {
+    if (folders.length) keepAwake(true)
+    for (const folder of folders) {
+      controller = new AbortController()
+      $('phase').textContent = 'A abrir “' + folder.name + '”'
+      $('meter').removeAttribute('value')
+      $('progressText').textContent = ''
+      screen('progress')
+      picks.push(await readFolder(folder, { signal: controller.signal, report: n => { $('progressText').textContent = count(n) } }))
+    }
+  } catch {
+    cancelled = true
+    picks.length = 0
+  } finally {
+    controller = null
+    keepAwake(false)
+    screen('selection')
   }
-  include(Array.from(e.dataTransfer.files), 'Ficheiros arrastados')
+  const results = []
+  for (const { files, closed = [], failed } of picks) {
+    const result = files.length ? await add(files, 'Ficheiros arrastados', since) : {}
+    results.push({ ...result, failed, library: result.library || closed.some(inLibrary) })
+  }
+  tell(results, cancelled ? 'Leitura cancelada. Nada foi acrescentado à seleção.' : !entries.length ? 'Não foi possível ler o que largaste. Usa os botões.' :
+    picks.length && picks.every(x => !x.files.length && !x.failed && !x.closed.length) ? 'A pasta não tem ficheiros.' : '')
 })
 select()
 $('clear').onclick = $('reset').onclick = () => {
-  modal('Limpar sessão?', [make('p', '', 'A seleção e a lista de revisão serão esquecidas. Os originais ficam intactos.')], [
+  const left = pending(list)
+  modal('Limpar sessão?', [
+    make('p', '', 'A seleção será esquecida. Os originais ficam intactos.'),
+    ...list.length ? [make('p', '', left ? 'A lista de revisão tem ' + count(left) + ' por tratar.' : 'A lista de revisão está toda tratada.')] : []
+  ], [
     button('Cancelar', () => dialog.close()),
-    button('Limpar sessão', () => {
-      dialog.close()
-      selected.clear()
-      batches.clear()
-      serial = 0
-      select()
-    }, 'primary')
+    ...list.length ? [button('Apagar também a lista', () => resetSession(true))] : [],
+    button(list.length ? 'Limpar e manter a lista' : 'Limpar sessão', () => resetSession(false), 'primary')
   ])
 }
+function resetSession(forget) {
+  // Finish resetting before the picker can deliver another selection. The
+  // native close event is queued and may otherwise run after a new change.
+  selected.clear()
+  batches.clear()
+  marked.clear()
+  keep.clear()
+  treated.clear()
+  plan = null
+  serial = 0
+  session = newSession()
+  if (forget) clearReview()
+  select()
+  dialog.close()
+}
 $('back').onclick = () => screen('selection')
+// A phone that locks its screen stops the comparison.
+let lock
+async function keepAwake(on) {
+  try {
+    if (!on) { await lock?.release(); lock = null; return }
+    lock = await navigator.wakeLock?.request('screen')
+    if (!controller) await keepAwake(false)
+  } catch { /* Older system or low battery: the note on screen still applies. */ }
+}
+document.addEventListener('visibilitychange', () => { if (controller && !document.hidden) keepAwake(true) })
 $('cancel').onclick = () => controller?.abort()
 $('start').onclick = async () => {
   if (items.length < 2 || controller) return
   screen('progress')
   controller = new AbortController()
+  keepAwake(true)
   let lastText
   function report(phase, done, total) {
     const percent = total ? Math.floor(done / total * 100) : 100
@@ -304,23 +454,117 @@ $('start').onclick = async () => {
   }
   try {
     const data = await compare(items, { signal: controller.signal, visual: !$('visual').disabled && $('visual').checked, report })
+    await checkEdits(data.exact, controller.signal)
     results = data
-    marked.clear()
-    keep.clear()
+    carryMarks()
     showResults()
+    save()
   } catch (error) {
     screen('selection')
     notify(error.name === 'AbortError' ? 'Comparação cancelada. A seleção foi mantida.' :
       'Não foi possível terminar. Verifica se os ficheiros estão disponíveis neste dispositivo e tenta com uma seleção menor.')
-  } finally { controller = null }
+  } finally { controller = null; keepAwake(false) }
 }
+
+const keeperOf = group => group.find(x => x.id === keep.get(group[0].id)) || group[0]
+// Reassess all groups, because a photo and its video can have separate keepers.
+// The same plan is used by individual checkboxes, bulk marking and the export.
+function recheck() {
+  const groups = results.exact
+  const { safe, split } = safeCopies(groups, keeperOf)
+  const linked = new Map()
+  for (const group of groups) {
+    const keeper = keeperOf(group)
+    if (treated.has(keeper.id)) {
+      for (const item of group) safe.delete(item.id)
+    }
+    for (const item of group) {
+      if (!item.pair || item.pair === keeper.pair) continue
+      const members = item.pair.filter(x => x.item).map(x => x.item.id)
+      if (members.length > 1) linked.set(item.id, members)
+    }
+  }
+  for (const [id, ids] of linked) {
+    if (ids.some(mate => !safe.has(mate))) {
+      if (safe.delete(id)) split.add(id)
+    }
+    if (ids.some(mate => !marked.has(mate))) marked.delete(id)
+  }
+  for (const id of marked) if (!safe.has(id)) marked.delete(id)
+  plan = { safe, split, linked }
+}
+// Marks survive a new comparison with more files. What stays is never a marked copy.
+function carryMarks() {
+  const old = marked, listed = list.filter(group => group.session === session).map(group => group.keep.id)
+  marked = new Set()
+  keep = chooseKeepers(results.exact, new Set([...keep.values(), ...listed]), new Set([...old, ...treated]))
+  for (const group of results.exact) {
+    const keeper = keeperOf(group)
+    for (const item of group) if (old.has(item.id) && item !== keeper) marked.add(item.id)
+  }
+  recheck()
+}
+function save(decision) {
+  const entry = item => ({ id: item.id, name: item.name, place: placeOf(item), size: item.file.size, date: item.date })
+  list = merge(list, session, results.exact.map(group => {
+    const keeper = keeperOf(group)
+    marked.delete(keeper.id)
+    return {
+      id: results.prints.get(group), keep: entry(keeper), decided: decision === group,
+      copies: group.filter(x => marked.has(x.id)).map(entry), members: group.map(x => x.id)
+    }
+  }))
+  persist()
+}
+function persist() {
+  if (remember) {
+    saveError = store(list) ? '' : 'Não foi possível atualizar a lista guardada. A versão anterior pode estar desatualizada.'
+  }
+  refreshList()
+}
+function clearReview() {
+  list = []
+  persist()
+  if (!saveError) remember = false
+  refreshList()
+}
+$('remember').onchange = () => {
+  if ($('remember').checked) {
+    remember = true
+    persist()
+  } else {
+    saveError = store([]) ? '' : 'Não foi possível remover a lista guardada. Tenta novamente.'
+    remember = Boolean(saveError)
+    refreshList()
+  }
+}
+function refreshList() {
+  const left = pending(list)
+  $('review').hidden = (!list.length && !saveError) || !$('progress').hidden
+  $('marked').textContent = left ? count(left) + ' para rever' : list.length ? 'Lista toda tratada' : 'Lista vazia'
+  $('listNote').className = saveError ? 'warn' : ''
+  $('listNote').textContent = saveError || (remember ? 'Guardada neste dispositivo' : 'Só nesta sessão')
+  $('remember').checked = remember
+  $('saveError').textContent = saveError
+  $('saveError').hidden = !saveError
+}
+addEventListener('storage', event => {
+  if (!remember || (event.key && event.key !== storageKey)) return
+  list = load()
+  remember = list.length > 0
+  saveError = ''
+  marked.clear()
+  refreshList()
+  if ($('detail').querySelector('.task')) dialog.close()
+  if (results && !$('results').hidden) draw()
+})
 
 function showResults() {
   const { exact, similar, unreadable, noPreview, visual } = results
   const copies = exact.reduce((n, g) => n + g.length - 1, 0)
   $('totals').replaceChildren()
   for (const [number, text] of [
-    [items.length, 'Selecionados'], [copies, copies === 1 ? 'Cópia extra' : 'Cópias extra'],
+    [fmt.format(items.length), 'Selecionados'], [fmt.format(copies), copies === 1 ? 'Cópia extra' : 'Cópias extra'],
     [size(exact.reduce((n, g) => n + repeatedBytes(g), 0)), 'Repetidos']
   ]) {
     const block = make('div')
@@ -349,13 +593,13 @@ for (const id of ['search','kind','order']) $(id).oninput = () => { page = 0; dr
 
 // Decode thumbnails sequentially. A change of page discards the old queue.
 let thumbnailJob = Promise.resolve()
-function thumbnail(item) {
+function thumbnail(item, width) {
   const frame = make('span', 'thumb', { video: 'Vídeo', audio: 'Áudio', photo: 'Foto' }[item.kind])
   if (item.kind === 'photo') {
     thumbnailJob = thumbnailJob.then(async () => {
       if (!frame.isConnected) return
       try {
-        const { canvas } = await decodePhoto(item.file, 144)
+        const { canvas } = await decodePhoto(item.file, width)
         if (frame.isConnected) frame.replaceChildren(canvas)
         else canvas.width = canvas.height = 0
       } catch { frame.textContent = 'Sem imagem' }
@@ -363,68 +607,100 @@ function thumbnail(item) {
   }
   return frame
 }
-function preview(item) {
+// With a pair of similar photos, the second takes the place of the first, so any
+// difference between them stands out.
+let wantedPreview
+async function preview(item, pair = []) {
+  wantedPreview = item
   const { file, kind } = item
-  const info = make('p', 'info', labelOf(item) + ' · ' + size(file.size) + ' · ' + date(file))
+  const info = make('p', 'info', labelOf(item) + ' · ' + size(file.size) + ' · ' + date(item))
   const el = make(kind === 'photo' ? 'img' : kind, 'preview')
-  if (kind === 'photo') el.alt = file.name
-  else { el.controls = true; el.playsInline = true; el.preload = 'metadata' }
-  el.onerror = () => el.replaceWith(make('p', 'hint', 'Este formato não tem pré-visualização disponível neste navegador.'))
-  previewURL = URL.createObjectURL(file)
-  el.src = previewURL
-  modal('Pré-visualização', [el, info])
+  const url = URL.createObjectURL(file)
+  if (kind === 'photo') {
+    el.alt = item.name
+    el.onload = () => info.append(' · ' + el.naturalWidth + ' × ' + el.naturalHeight)
+  } else { el.controls = true; el.playsInline = true; el.preload = 'metadata' }
+  let view = el
+  el.onerror = () => {
+    view = make('p', 'hint', 'Este formato não tem pré-visualização disponível neste navegador.')
+    el.replaceWith(view)
+  }
+  el.src = url
+  const other = pair.find(x => x !== item)
+  if (dialog.open && previewURL) {
+    await el.decode?.().catch(() => {})
+    if (!dialog.open || wantedPreview !== item) { URL.revokeObjectURL(url); return }
+    URL.revokeObjectURL(previewURL)
+  }
+  previewURL = url
+  const swap = other && button('Ver a outra foto', () => preview(other, pair), 'primary')
+  modal('Pré-visualização', [view, info], other ? [swap] : [])
+  swap?.focus({ preventScroll: true })
 }
-function row(item, newest = false) {
+dialog.onkeydown = event => {
+  if (/^Arrow(Left|Right)$/.test(event.key) && !event.target.controls && previewURL) $('choices').querySelector('button')?.click()
+}
+function row(item, group = [item], newest = false) {
   const line = make('div', 'item')
-  const show = button('', () => preview(item), 'show')
+  const show = button('', () => preview(item, tab === 'similar' ? group : []), 'show')
   const details = make('span', 'info')
-  details.append(make('strong', '', pathOf(item)), make('small', '', item.batch + ' · ' + size(item.file.size)),
-    make('small', '', date(item.file) + (newest ? ' · Mais recente' : '')))
+  details.append(make('strong', '', item.name), make('small', '', placeOf(item)),
+    make('small', '', size(item.file.size) + ' · ' + date(item) + (newest ? ' · Mais recente' : '')))
+  const pair = partners(item, group).map(x => x.name)
+  if (pair.length) details.append(make('small', '', 'Faz par com ' + pair.join(', ')))
   if (results.unreadable.has(item.id)) details.append(make('small', 'warn', 'Falha de leitura'))
   if (results.noPreview.has(item.id)) details.append(make('small', 'warn', 'Sem comparação visual'))
-  show.append(thumbnail(item), details)
+  show.append(thumbnail(item, tab === 'similar' ? 480 : 144), details)
   show.setAttribute('aria-label', 'Pré-visualizar ' + labelOf(item))
   line.append(show)
   return line
 }
-function refreshMarked() {
-  $('review').hidden = !marked.size
-  $('marked').textContent = count(marked.size) + ' para rever'
-}
 function exactControl(group, item, line) {
   const key = group[0].id
-  const keeper = keep.get(key) || key
+  const keeper = keeperOf(group).id
   const active = keeper === item.id
-  const change = button(active ? 'Manter' : 'Escolher', () => {
-    if (active) return
+  const change = button(active ? 'Manter' : 'Escolher', async () => {
+    const verify = treated.has(item.id)
+    if (verify) {
+      const ok = await ask('Ainda tens este ficheiro?', [
+        make('p', 'info', labelOf(item)),
+        make('p', '', 'Já o assinalaste como tratado. Confirma que ainda existe e abre corretamente antes de o escolheres para manter.')
+      ], [['Cancelar'], ['Confirmei que existe', true, 'primary']])
+      if (!ok) return
+      treated.delete(item.id)
+    }
+    if (active && !verify) { save(group); return }
     const full = group.every(x => x.id === keeper || marked.has(x.id))
-    if (full) marked.add(keeper)
+    if (full && !verify && !treated.has(keeper)) marked.add(keeper)
     marked.delete(item.id)
     keep.set(key, item.id)
-    // Refresh the group in place, including any extra rows already shown.
-    const box = line.closest('article')
-    for (const [index, row] of box.querySelectorAll('.item').entries()) {
-      row.querySelector('.controls').remove()
-      exactControl(group, group[index], row)
-    }
-    refreshMarked()
-    line.querySelector('.keeper').focus({ preventScroll: true })
+    recheck()
+    save(group)
+    draw()
+    document.getElementById('keep-' + item.id)?.focus({ preventScroll: true })
   }, active ? 'keeper' : 'outline')
+  change.id = 'keep-' + item.id
   change.setAttribute('aria-pressed', String(active))
   change.setAttribute('aria-label', 'Manter ' + labelOf(item))
   const controls = make('div', 'controls')
   controls.append(change)
-  if (!active) {
+  if (active && treated.has(item.id)) change.textContent = 'Confirmar'
+  if (!active && !plan.safe.has(item.id)) {
+    controls.append(make('small', 'protected', plan.split.has(item.id) ? 'Conjunto protegido' : 'Confirma o original'))
+  } else if (!active) {
     const label = make('label', 'check')
     const input = document.createElement('input')
     input.type = 'checkbox'
     input.checked = marked.has(item.id)
     input.onchange = () => {
-      if (input.checked) marked.add(item.id)
-      else marked.delete(item.id)
-      refreshMarked()
+      for (const id of plan.linked.get(item.id) || [item.id]) {
+        if (input.checked) marked.add(id)
+        else marked.delete(id)
+      }
+      save()
+      if (plan.linked.has(item.id)) draw()
     }
-    label.append(input, 'Rever')
+    label.append(input, plan.linked.has(item.id) ? 'Rever par' : 'Rever')
     controls.append(label)
   }
   line.append(controls)
@@ -440,9 +716,9 @@ function draw() {
   if (all) {
     const q = $('search').value.trim().toLocaleLowerCase('pt-PT')
     const filter = $('kind').value
-    rows = items.filter(x => (filter === 'all' || x.kind === filter) && pathOf(x).toLocaleLowerCase('pt-PT').includes(q))
-    const sort = $('order').value === 'size' ? 'size' : 'lastModified'
-    rows.sort((a,b) => b.file[sort] - a.file[sort])
+    rows = items.filter(x => (filter === 'all' || x.kind === filter) && x.path.toLocaleLowerCase('pt-PT').includes(q))
+    const value = $('order').value === 'size' ? x => x.file.size : x => x.date
+    rows.sort((a,b) => value(b) - value(a))
   } else rows = results[tab]
   if (!rows.length) {
     const empty = make('div', 'empty')
@@ -450,12 +726,23 @@ function draw() {
     empty.append(make('p', '', all ? 'Experimenta outro nome ou tipo de ficheiro.' : 'Consulta os ficheiros em “Todos” ou acrescenta mais à seleção.'))
     $('list').append(empty)
   } else if (exact) {
-    $('actions').append(make('p', 'hint', 'Escolhe uma cópia para manter em cada grupo. Marca as restantes para rever.'),
-      button('Marcar todas as cópias', () => { marked = markCopies(rows, keep); draw() }))
+    const { safe, split } = plan
+    const left = [...split].filter(id => !marked.has(id)).length
+    $('actions').append(make('p', 'hint', left && [...safe].every(id => marked.has(id)) ?
+      count(left) + (left === 1 ? ' ficou por marcar porque faz' : ' ficaram por marcar porque fazem') +
+        ' parte de um conjunto (Live Photo, RAW ou edição). Confere os ficheiros associados.' :
+      'Escolhe uma cópia para manter em cada grupo. Marca as restantes para rever.'),
+      button('Marcar todas as cópias', () => {
+        // The file to keep may have changed since this was drawn.
+        for (const id of plan.safe) marked.add(id)
+        save()
+        draw()
+      }))
   } else if (!all) {
     $('actions').append(make('p', 'hint', 'Parecidas, mas com conteúdo diferente. Toca numa foto para a ampliar.'))
   }
-  const limit = all ? 24 : 6
+  $('list').className = tab
+  const limit = all ? 24 : isPhone ? 6 : 12
   const start = page * limit
   rows.slice(start, start + limit).forEach((group, i) => {
     if (all) { $('list').append(row(group)); return }
@@ -468,10 +755,11 @@ function draw() {
     let index = 0
     function addRows() {
       more.remove()
-      const end = Math.min(index + 12, group.length)
+      const end = Math.min(Math.max(index + 12, expanded.get(group) || 0), group.length)
+      expanded.set(group, end)
       for (; index < end; index++) {
         const item = group[index]
-        const line = row(item, index === 0 && item.file.lastModified > group[1].file.lastModified)
+        const line = row(item, group, index === 0 && group[1].date > 0 && item.date > group[1].date)
         if (exact) exactControl(group, item, line)
         box.append(line)
       }
@@ -492,31 +780,76 @@ function draw() {
     after.disabled = page === pages - 1
     $('pages').append(before, make('span', '', (page+1) + ' / ' + pages), after)
   }
-  refreshMarked()
 }
 
-$('reviewButton').onclick = () => {
-  const intro = make('p', '', 'A lista serve para conferires as cópias em Fotos, Ficheiros ou no Finder. A aplicação não apaga originais.')
-  const lines = ['MA Media · Lista de revisão', intro.textContent]
-  for (const [i, group] of results.exact.entries()) {
-    const selected = group.filter(x => marked.has(x.id))
-    if (!selected.length) continue
-    const chosen = group.find(x => x.id === keep.get(group[0].id)) || group[0]
-    lines.push('', 'Grupo ' + (i+1), 'Manter · ' + labelOf(chosen))
-    for (const item of selected) lines.push('Rever · ' + labelOf(item) + ' · ' + date(item.file))
+const describe = x => x.name + ' · ' + x.place + ' · ' + size(x.size) + ' · ' + date(x)
+const listFile = () => new File([toText(list, describe)], 'MA-Media-revisao.txt', { type: 'text/plain' })
+function shareList() {
+  navigator.share({ files: [listFile()] }).catch(error => { if (error.name !== 'AbortError') saveFile() })
+}
+function saveFile() {
+  const link = document.createElement('a')
+  const file = listFile()
+  const url = URL.createObjectURL(file)
+  link.href = url
+  link.download = file.name
+  document.body.append(link)
+  link.click()
+  link.remove()
+  setTimeout(() => URL.revokeObjectURL(url), 30000)
+}
+async function forgetList() {
+  if (await ask('Apagar a lista?', [make('p', '', 'Só a lista é apagada. Os ficheiros ficam como estão.')],
+    [['Cancelar'], ['Apagar lista', true, 'primary']])) {
+    marked.clear()
+    clearReview()
+    if (results) draw()
+    refreshList()
   }
-  const report = lines.join('\n')
-  const download = button('Guardar lista (.txt)', () => {
-    const link = document.createElement('a')
-    const url = URL.createObjectURL(new Blob([report], { type: 'text/plain;charset=utf-8' }))
-    link.href = url
-    link.download = 'MA-Media-revisao.txt'
-    document.body.append(link)
-    link.click()
-    link.remove()
-    setTimeout(() => URL.revokeObjectURL(url), 30000)
-  }, 'primary')
-  modal('Rever ' + count(marked.size), [intro, make('pre', '', lines.slice(2).join('\n').trim())], [
-    button('Desmarcar tudo', () => { marked.clear(); dialog.close(); draw() }), download
+}
+function taskRow(copy, current) {
+  const line = make('label', 'check task')
+  const input = document.createElement('input')
+  input.type = 'checkbox'
+  input.checked = copy.done
+  input.onchange = () => {
+    copy.done = input.checked
+    if (current) {
+      if (copy.done) treated.add(copy.id)
+      else treated.delete(copy.id)
+    }
+    persist()
+    title()
+  }
+  const details = make('span', 'info')
+  details.append(make('strong', '', copy.name), make('small', '', copy.place), make('small', '', size(copy.size) + ' · ' + date(copy)))
+  line.append(input, details)
+  return line
+}
+const title = () => {
+  const left = pending(list)
+  $('dialogTitle').textContent = left ? 'Rever ' + count(left) : 'Lista toda tratada'
+}
+$('reviewButton').onclick = () => {
+  const box = make('div')
+  const more = button('Ver mais', addGroups, 'quiet')
+  let index = 0
+  function addGroups() {
+    more.remove()
+    for (const end = Math.min(index + 40, list.length); index < end; index++) {
+      const { keep: kept, copies, session: source } = list[index]
+      const group = make('div', 'group')
+      group.append(make('p', 'info', 'Manter · ' + kept.name + ' · ' + kept.place), ...copies.map(copy => taskRow(copy, source === session)))
+      box.append(group)
+    }
+    if (index < list.length) box.append(more)
+  }
+  addGroups()
+  modal('', [make('p', '', 'Confirma que a cópia a manter ainda existe e abre corretamente. Assinala aqui o que já verificaste. O MA Media não apaga ficheiros.'), box], [
+    button('Apagar lista', forgetList),
+    ...navigator.canShare?.({ files: [listFile()] }) ? [button('Partilhar', shareList)] : [],
+    button('Guardar lista (.txt)', saveFile, 'primary')
   ])
+  $('rememberBox').hidden = false
+  title()
 }

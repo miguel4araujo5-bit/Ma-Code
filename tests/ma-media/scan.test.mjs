@@ -46,6 +46,18 @@ test('large videos compare in bounded slices and include the final byte', async 
   assert.deepEqual(exact.map(g => g.map(x => x.id)), [[2,1]])
 })
 
+test('a fingerprint identifies the content between comparisons, at every size', async () => {
+  const print = async (...contents) => {
+    const { exact, prints } = await run(contents.flatMap((x, i) => [file(2 * i, x), file(2 * i + 1, x)]))
+    return exact.map(group => prints.get(group))
+  }
+  const big = new Uint8Array(65536 + 3 * 1024 * 1024), other = big.slice()
+  other[70000] = 1
+  assert.deepEqual(await print('cat'), await print('cat'))
+  assert.deepEqual(await print(big), await print(big))
+  assert.equal(new Set(await print('cat', 'dog', big, other)).size, 4)
+})
+
 test('a failed read never proves a match and does not discard other copies', async () => {
   const broken = file(0,'abc')
   broken.file = {size:3, slice() { throw new Error('unavailable') }}
@@ -79,8 +91,11 @@ test('page isolated from main routes, trackers and network APIs', () => {
   assert.match(html, /content="noindex,nofollow/)
   assert.match(html, /connect-src 'none'/)
   assert.doesNotMatch(html, /https?:|src="\/src|<form/)
-  assert.doesNotMatch(read('ma-media/app.js') + read('ma-media/scan.js'),
-    /fetch\(|XMLHttpRequest|sendBeacon|WebSocket|localStorage|indexedDB|sessionStorage|innerHTML|https?:\/\/(?!www.w3.org\/2000\/svg)/)
+  const scripts = ['app.js', 'scan.js', 'picks.js'].map(name => read('ma-media/' + name)).join('')
+  const network = /fetch\(|XMLHttpRequest|sendBeacon|WebSocket|indexedDB|sessionStorage|innerHTML|https?:\/\/(?!www.w3.org\/2000\/svg)/
+  assert.doesNotMatch(scripts + read('ma-media/list.js'), network)
+  // Only the review list is stored, and only by its own module.
+  assert.doesNotMatch(scripts, /localStorage/)
   assert.doesNotMatch(read('sitemap.xml') + read('robots.txt'), /ma-media/i)
   for (const path of ['MACode', 'ProductsPage']) {
     assert.doesNotMatch(readFileSync(new URL('../../src/pages/' + path + '.tsx', import.meta.url),'utf8'), /ma[- ]media/i)

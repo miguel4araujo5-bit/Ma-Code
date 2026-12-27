@@ -2,8 +2,8 @@
 // service workers and synthetic data only. No calls to production or to an API.
 import assert from 'node:assert/strict'
 import { createServer } from 'node:http'
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
-import { extname, join } from 'node:path'
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { dirname, extname, join } from 'node:path'
 import { tmpdir } from 'node:os'
 import { chromium, devices } from 'playwright'
 
@@ -14,15 +14,22 @@ const swCsp = read('/_headers').toString().split('/ma-media-sw.js')[1].match(/Co
 const types = { '.html':'text/html', '.css':'text/css', '.js':'text/javascript', '.webmanifest':'application/manifest+json',
   '.svg':'image/svg+xml', '.png':'image/png' }
 const requests = []
+let release = ''
 const server = createServer((req, res) => {
-  requests.push(req.method + ' ' + req.url)
+  // Chromium may revalidate the service worker after navigation, even with
+  // page networking disabled. Distinguish its script check from app requests.
+  const workerCheck = req.headers['service-worker'] === 'script' &&
+    req.method === 'GET' && req.url === '/ma-media-sw.js'
+  requests.push(workerCheck ? 'worker script check' : req.method + ' ' + req.url)
   if (req.url === '/ma-media') { res.writeHead(307,{location:'/ma-media/'}); res.end(); return }
   const path = req.url === '/ma-media/' ? '/ma-media/index.html' : req.url
   if (req.method !== 'GET' || !/^\/ma-media(\/[-a-z0-9]+\.[a-z]+|-sw\.js)$/.test(path)) {
     res.writeHead(404); res.end(); return
   }
   try {
-    const body = read(path)
+    let body = read(path)
+    if (release && path.endsWith('-sw.js')) body = body.toString().replace("const version = '", '$&' + release)
+    if (release && path.endsWith('index.html')) body = body.toString().replace('</title>', ' ' + release + '$&')
     res.writeHead(200, { 'Content-Type': types[extname(path)], 'Cache-Control':'no-cache, no-transform',
       'Content-Security-Policy': path.endsWith('-sw.js') ? swCsp : csp })
     res.end(body)
@@ -31,12 +38,28 @@ const server = createServer((req, res) => {
 await new Promise(resolve => server.listen(0, '127.0.0.1', resolve))
 const base = 'http://127.0.0.1:' + server.address().port
 const folder = mkdtempSync(join(tmpdir(),'ma-media-'))
+// Fictional places: Fotos, with 2024 inside, copies of it on two disks and an iPhone folder.
+const places = mkdtempSync(join(tmpdir(),'ma-media-'))
+for (const [name, body] of [
+  ['Fotos/capa.mp4','capa'],['Fotos/2024/praia.mp4','praia'],['Fotos/2024/serra.mp4','serra'],
+  // A Live Photo, a lone copy of its photo and the same photo with a saved edit.
+  ['iPhone/Live/IMG_1.HEIC','foto'],['iPhone/Live/IMG_1.MOV','video'],['iPhone/Soltas/copia.heic','foto'],
+  ['iPhone/Editadas/IMG_1.HEIC','foto'],['iPhone/Editadas/IMG_1.AAE','edit'],
+  ['Imagens/lago.jpg','lago'],['Imagens/.DS_Store','x'],['Imagens/Fototeca.photoslibrary/originals/A1.heic','foto']
+]) {
+  mkdirSync(dirname(join(places,name)),{recursive:true})
+  writeFileSync(join(places,name),body)
+}
+mkdirSync(join(places,'Vazia'))
+cpSync(join(places,'Fotos'),join(places,'Disco/Fotos'),{recursive:true,preserveTimestamps:true})
+cpSync(join(places,'Fotos'),join(places,'Outro disco/Fotos'),{recursive:true})
 let browser
 try {
   mkdirSync(join(folder,'outra pasta'))
   for (const name of ['cópia.png','outra pasta/foto.png']) writeFileSync(join(folder,name),read('/ma-media/icon-180.png'))
   for (const name of ['filme.mov','notas.txt','som.mp3']) writeFileSync(join(folder,name),'sample')
-  browser = await chromium.launch()
+  // Accented file names need a UTF-8 locale on Linux.
+  browser = await chromium.launch({ env:{ ...process.env,LC_ALL:'C.UTF-8' } })
   for (const width of [430, 390, 320, 1360]) {
     const phone = width < 600
     const context = await browser.newContext({
@@ -104,13 +127,30 @@ try {
       await page.locator('article button.outline').click()
       assert.equal(await page.locator('.item .check input:checked').count(),1)
       await page.click('#reviewButton')
-      assert.match(await page.locator('pre').textContent(),/Manter .*teste-0.png/)
+      assert.match(await page.locator('#detail').textContent(),/Manter .*teste-0.png/)
+      assert.equal(await page.locator('#remember').isChecked(),false)
+      assert.equal(await page.evaluate(() => localStorage.length),0)
+      await page.check('#remember')
+      assert.equal(await page.evaluate(() => JSON.parse(localStorage['ma-media-lista']).length),1)
+      await page.uncheck('#remember')
+      assert.equal(await page.evaluate(() => localStorage.length),0)
+      assert.match(await page.locator('#detail').textContent(),/Manter .*teste-0.png/)
+      await page.check('#remember')
+      await checkLayout('review')
       await page.click('#close')
       await page.click('[data-tab=similar]')
       assert.equal(await page.locator('article').count(),1)
       assert.equal(await page.locator('article input').count(),0)
       await page.locator('article .show').first().click()
+      const shown = () => page.locator('.preview').getAttribute('alt')
       await page.waitForFunction(() => document.querySelector('.preview')?.naturalWidth > 0)
+      assert.match(await page.locator('#detail .info').textContent(),/120 × 120/)
+      const first = await shown()
+      await page.getByText('Ver a outra foto').click()
+      await page.waitForFunction(alt => document.querySelector('.preview').alt !== alt, first)
+      await page.keyboard.press('ArrowRight')
+      await page.waitForFunction(alt => document.querySelector('.preview').alt === alt, first)
+      await checkLayout('preview')
       await page.click('#close')
       await page.click('[data-tab=all]')
       await page.fill('#search','teste-2')
@@ -121,12 +161,15 @@ try {
       await page.goto(base + '/ma-media/')
       await page.getByText('Pronto offline', {exact:true}).waitFor()
       assert.equal(await page.locator('#start').isVisible(),false)
+      assert.equal(await page.locator('#marked').textContent(),'1 ficheiro para rever')
+      await checkLayout('saved list')
       assert.equal(await page.evaluate(async () => (await (await caches.open('ma-professor-test')).match('/professor-check')).text()),'intact')
       await page.locator('#fileInput').setInputFiles(['a','b'].map(name => ({ name:name+'.mp4',mimeType:'video/mp4',buffer:Buffer.from('sample') })))
       await page.click('#start')
       await page.locator('article .keeper').waitFor()
       await page.click('#reset')
       await page.click('#choices .primary')
+      await page.locator('#welcome').waitFor()
       assert.equal(await page.locator('#start').isVisible(),false)
       // A folder, a nested folder and an extra selection, all offline.
       await page.locator('#folderInput').setInputFiles(folder)
@@ -162,16 +205,284 @@ try {
       await page.locator('#batches button').first().click()
       assert.equal(await page.locator('#start').isDisabled(),true)
       assert.equal(await page.locator('#types input').count(),1)
+      // A phone hands over a new temporary copy, dated now, on every selection.
+      const photoFiles = ['IMG_1.jpeg','IMG_2.jpeg'].map(name => ({ name,mimeType:'image/jpeg',buffer:Buffer.from(name) }))
+      const gallery = async files => {
+        const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.click('#photos')])
+        await chooser.setFiles(files)
+      }
+      await page.click('#clear')
+      await page.click('#choices .primary')
+      await page.locator('#welcome').waitFor()
+      await gallery(photoFiles)
+      await gallery(photoFiles.slice(1))
+      await page.getByText('1 ficheiro parece já estar na seleção').waitFor()
+      await checkLayout('question')
+      await page.getByRole('button',{name:'É o mesmo'}).click()
+      await page.getByText('1 ficheiro já estava na seleção').waitFor()
+      assert.equal(await page.locator('#startLabel').innerText(),'Analisar 2 fotos')
+      await page.click('#start')
+      await page.getByText('Sem duplicados idênticos').waitFor()
+      await page.click('[data-tab=all]')
+      assert.match(await page.locator('.item').first().textContent(),/Fotos e vídeos 1.*Sem data/)
       assert.deepEqual(errors,[])
-      assert.deepEqual(requests.slice(before),[])
+      assert.deepEqual(requests.slice(before).filter(x => x !== 'worker script check'),[])
       console.log('MA Media offline + all photos + nested folders + storage isolation OK at width',width)
     } catch (error) {
       console.error(width, requests.slice(-24), errors, (await page.locator('body').innerText()).slice(0,800))
       throw error
     } finally { await context.close() }
   }
+
+  // Selecting the same place twice must never look like a copy of itself.
+  for (const width of [390, 1360]) {
+    const context = await browser.newContext({ viewport:{width,height:840}, locale:'pt-PT' })
+    // A device that can keep its screen on and share files.
+    await context.addInitScript(() => {
+      window.calls = []
+      Object.defineProperty(navigator, 'wakeLock', { value:{ request:async () => {
+        calls.push('on')
+        return { release:async () => { calls.push('off') } }
+      } } })
+      navigator.canShare = data => data.files.length === 1
+      navigator.share = async data => { calls.push(data.files[0].name, (await data.files[0].text()).split('\n')[0]) }
+    })
+    const page = await context.newPage()
+    const errors = []
+    page.setDefaultTimeout(9000)
+    page.on('pageerror', e => errors.push(String(e)))
+    await page.goto(base + '/ma-media/')
+    const choose = path => page.setInputFiles('#folderInput', join(places, path))
+    const label = () => page.locator('#startLabel').innerText()
+    const fits = async () => assert.ok(await page.evaluate(() => document.documentElement.scrollWidth - innerWidth) <= 1)
+    await choose('Fotos')
+    assert.equal(await page.locator('#dialog').isVisible(),false)
+    await choose('Fotos/2024')
+    await page.getByText('“2024” parece já estar na seleção, em “Fotos/2024”').waitFor()
+    await fits()
+    await page.keyboard.press('Escape')
+    await page.getByText('Nada foi acrescentado').waitFor()
+    assert.equal(await label(),'Analisar 3 ficheiros')
+    await choose('Fotos/2024')
+    await page.getByRole('button',{name:'É a mesma pasta'}).click()
+    await page.getByText('2 ficheiros já estavam na seleção').waitFor()
+    assert.equal(await label(),'Analisar 3 ficheiros')
+    await page.click('#start')
+    await page.getByText('Sem duplicados idênticos').waitFor()
+    await page.waitForFunction(() => calls.join() === 'on,off')
+    await page.click('#back')
+    // A question also covers files that were left out with a filter.
+    await page.getByRole('checkbox',{name:'Todos os vídeos'}).uncheck()
+    await choose('Disco/Fotos')
+    await page.getByRole('button',{name:'É outra pasta'}).click()
+    await page.getByRole('checkbox',{name:'Todos os vídeos'}).check()
+    assert.equal(await label(),'Analisar 6 ficheiros')
+    assert.deepEqual(await page.locator('.batch .info').evaluateAll(x => x.map(n => n.firstChild.textContent)),['Fotos','Fotos (2)'])
+    await page.click('#start')
+    await page.locator('article').nth(2).waitFor()
+    assert.match(await page.locator('article').first().textContent(),/Fotos \(2\)/)
+    console.log('MA Media repeated selection OK at width',width)
+
+    // The review list survives more files, a closed application and a cleared session.
+    const left = () => page.locator('#marked').textContent()
+    assert.equal(await page.locator('#review').isVisible(),false)
+    // Another copy to keep, chosen before marking them all.
+    const [first] = await page.locator('article').all()
+    const other = await first.locator('.item:not(:has(.keeper)) small').first().textContent()
+    await first.getByText('Escolher').click()
+    await page.getByText('Marcar todas as cópias').click()
+    assert.equal(await first.locator('.item:has(.keeper) small').first().textContent(),other)
+    await page.click('#reviewButton')
+    await page.check('#remember')
+    await page.click('#close')
+    const listed = await page.evaluate(() => JSON.parse(localStorage['ma-media-lista']))
+    assert.ok(listed.every(x => x.copies.length === 1 && x.copies[0].id !== x.keep.id))
+    assert.ok(listed.some(x => x.keep.place === other))
+    assert.equal(await left(),'3 ficheiros para rever')
+    await page.click('#back')
+    await page.setInputFiles('#fileInput', { name:'serra-3.mp4',mimeType:'video/mp4',buffer:Buffer.from('serra') })
+    await page.click('#start')
+    await page.locator('article').nth(2).waitFor()
+    assert.equal(await page.locator('.item .check input:checked').count(),3)
+    await page.click('#reviewButton')
+    await page.locator('.task input').first().check()
+    assert.equal(await page.locator('#dialogTitle').textContent(),'Rever 2 ficheiros')
+    await page.evaluate(() => { calls.length = 0 })
+    await page.getByRole('button',{name:'Partilhar'}).click()
+    await page.waitForFunction(() => calls.join() === 'MA-Media-revisao.txt,MA Media · Lista de revisão')
+    const [saved] = await Promise.all([page.waitForEvent('download'), page.getByText('Guardar lista (.txt)').click()])
+    assert.equal(saved.suggestedFilename(),'MA-Media-revisao.txt')
+    const text = readFileSync(await saved.path(),'utf8')
+    assert.equal(text.match(/^Manter · /gm).length,3)
+    assert.equal(text.match(/^(Rever|Tratado) · /gm).length,3)
+    await page.reload()
+    assert.equal(await left(),'2 ficheiros para rever')
+    assert.equal(await page.locator('#start').isVisible(),false)
+    await page.click('#reviewButton')
+    assert.deepEqual(await page.locator('.task input').evaluateAll(x => x.map(n => n.checked)),[true,false,false])
+    await fits()
+    await page.getByRole('button',{name:'Apagar lista'}).click()
+    await page.getByRole('button',{name:'Cancelar'}).click()
+    assert.equal(await left(),'2 ficheiros para rever')
+    await choose('Fotos')
+    await page.click('#clear')
+    await page.getByRole('button',{name:'Limpar e manter a lista'}).click()
+    await page.locator('#start').waitFor({state:'hidden'})
+    assert.equal(await left(),'2 ficheiros para rever')
+    await page.click('#reviewButton')
+    await page.getByRole('button',{name:'Apagar lista'}).click()
+    await page.locator('#choices .primary').click()
+    await page.locator('#review').waitFor({state:'hidden'})
+    assert.equal(await page.evaluate(() => localStorage.length),0)
+
+    // Photos against one disk, then against another: both stay on the list.
+    await choose('Fotos')
+    await choose('Disco/Fotos')
+    await page.getByRole('button',{name:'É outra pasta'}).click()
+    await page.click('#start')
+    await page.getByText('Marcar todas as cópias').click()
+    await page.click('#back')
+    await page.getByRole('button',{name:'Retirar Fotos (2) da seleção'}).click()
+    await choose('Outro disco')
+    await page.getByRole('button',{name:'É outra pasta'}).click()
+    await page.click('#start')
+    await page.locator('article').nth(2).waitFor()
+    assert.equal(await left(),'3 ficheiros para rever')
+    assert.equal(await page.locator('.item .check input:checked').count(),0)
+    assert.deepEqual(await page.locator('.item:has(.keeper) small:first-of-type').evaluateAll(x => [...new Set(x.map(n => n.textContent.split('/')[0]))]),['Fotos'])
+    await page.getByText('Marcar todas as cópias').click()
+    assert.equal(await left(),'6 ficheiros para rever')
+    await page.click('#reset')
+    await page.getByRole('button',{name:'Apagar também a lista'}).click()
+    await page.locator('#review').waitFor({state:'hidden'})
+
+    // A copy that belongs to a pair is never marked in bulk.
+    await choose('iPhone')
+    await page.click('#start')
+    await page.locator('article').waitFor()
+    assert.match(await page.locator('.item',{hasText:'iPhone/Live'}).textContent(),/Faz par com IMG_1.MOV/)
+    await page.getByText('Marcar todas as cópias').click()
+    await page.getByText('1 ficheiro ficou por marcar').waitFor()
+    assert.match(await page.locator('.item',{has:page.locator('.keeper')}).textContent(),/Faz par com/)
+    assert.match(await page.locator('.item',{has:page.locator('input:checked')}).textContent(),/copia.heic/)
+    await fits()
+    assert.deepEqual(errors,[])
+    await context.close()
+    console.log('MA Media saved list and pairs OK at width',width)
+  }
+
+  // An old review must never overrule an explicit new keeper after reopening.
+  {
+    const context = await browser.newContext({ viewport:{width:390,height:844}, locale:'pt-PT' })
+    const page = await context.newPage()
+    page.setDefaultTimeout(9000)
+    await page.goto(base + '/ma-media/')
+    await page.getByText('Pronto offline', {exact:true}).waitFor()
+    await context.setOffline(true)
+    const scan = async () => {
+      await page.setInputFiles('#fileInput', ['first','second'].map(name => ({
+        name:name+'.mp4',mimeType:'video/mp4',buffer:Buffer.from('content')
+      })))
+      await page.click('#start')
+      await page.locator('article .keeper').waitFor()
+    }
+    await scan()
+    await page.getByText('Marcar todas as cópias').click()
+    await page.click('#reviewButton')
+    await page.check('#remember')
+    await page.reload()
+    await scan()
+    await page.getByText('Escolher',{exact:true}).click()
+    assert.equal(await page.locator('#review').isVisible(),false)
+    assert.equal(await page.evaluate(() => localStorage.getItem('ma-media-lista')),null)
+    await page.getByText('Marcar todas as cópias').click()
+    await page.click('#reviewButton')
+    await page.check('.task input')
+    await page.click('#close')
+    await page.getByText('Escolher',{exact:true}).click()
+    await page.getByText('Ainda tens este ficheiro?').waitFor()
+    await page.getByText('Confirmei que existe').click()
+    await page.locator('#review').waitFor({state:'hidden'})
+    assert.equal(await page.locator('article input:checked').count(),0)
+    await context.close()
+    console.log('MA Media re-open + explicit decisions + treated copies OK')
+  }
+
+  // Real folders and files dropped on the window, as from the Finder.
+  {
+    const context = await browser.newContext({ locale:'pt-PT' })
+    const page = await context.newPage()
+    const errors = []
+    page.setDefaultTimeout(9000)
+    page.on('pageerror', e => errors.push(String(e)))
+    await page.goto(base + '/ma-media/')
+    const input = await context.newCDPSession(page)
+    const active = () => page.waitForFunction(() => document.querySelector('#selection').className === 'dragging')
+    const drag = async (type, ...paths) => input.send('Input.dispatchDragEvent', { type, x:300, y:300,
+      data:{ items:[], files:paths.map(path => join(places, path)), dragOperationsMask:1 } })
+    const drop = async (...paths) => {
+      await drag('dragEnter', ...paths)
+      await drag('dragOver', ...paths)
+      if (await page.locator('#selection').isVisible()) await active()
+      await drag('drop', ...paths)
+    }
+    const label = () => page.locator('#startLabel').innerText()
+    await drag('dragEnter','Fotos')
+    await active()
+    await page.waitForFunction(() => !document.querySelector('#selection').className)
+    await drop('Fotos','iPhone/Soltas/copia.heic')
+    await page.getByText('Analisar 4 ficheiros').waitFor()
+    assert.deepEqual(await page.locator('.batch .info').evaluateAll(x => x.map(n => n.firstChild.textContent)),['Ficheiros arrastados 1','Fotos'])
+    assert.equal(await page.locator('#notice').isVisible(),false)
+    // The same folder and one inside it: a question for each, before anything is added.
+    await drop('Fotos','Fotos/2024')
+    await page.getByRole('button',{name:'É a mesma pasta'}).click()
+    await page.getByText('“2024” parece já estar na seleção').waitFor()
+    await page.getByRole('button',{name:'É a mesma pasta'}).click()
+    await page.getByText('5 ficheiros já estavam na seleção').waitFor()
+    // The library of the Photos application is never opened. Hidden files get no message.
+    await drop('Imagens')
+    await page.getByText('A fototeca da app Fotografias ficou de fora').waitFor()
+    assert.doesNotMatch(await page.locator('#notice').innerText(),/fora da seleção/)
+    assert.equal(await label(),'Analisar 5 ficheiros')
+    await drop('Vazia')
+    await page.getByText('A pasta não tem ficheiros').waitFor()
+    // During results nothing is added, and the page never opens the file itself.
+    await page.click('#start')
+    await page.locator('#results').waitFor()
+    await drop('iPhone')
+    assert.equal(await page.locator('#results').isVisible(),true)
+    assert.match(page.url(),/ma-media\/$/)
+    await page.click('#back')
+    assert.equal(await label(),'Analisar 5 ficheiros')
+    assert.deepEqual(errors,[])
+    await context.close()
+    console.log('MA Media drag and drop OK')
+  }
+
+  // Someone who already opened the application gets the next version.
+  {
+    const context = await browser.newContext({ locale:'pt-PT' })
+    const page = await context.newPage()
+    page.setDefaultTimeout(9000)
+    await page.goto(base + '/ma-media/')
+    await page.getByText('Pronto offline', {exact:true}).waitFor()
+    assert.equal(await page.locator('#update').isVisible(),false)
+    release = 'nova'
+    await page.goto(base + '/ma-media/')
+    await page.locator('#updateButton').waitFor()
+    assert.doesNotMatch(await page.title(),/nova/)
+    await page.setInputFiles('#fileInput', { name:'a.mp4',mimeType:'video/mp4',buffer:Buffer.from('sample') })
+    await page.click('#updateButton')
+    await page.click('#choices .primary')
+    await page.waitForFunction(() => document.title.endsWith('nova'))
+    assert.equal(await page.locator('#update').isVisible(),false)
+    await context.close()
+    release = ''
+    console.log('MA Media update notice OK')
+  }
 } finally {
   await browser?.close()
   server.close()
-  rmSync(folder,{recursive:true,force:true})
+  for (const path of [folder,places]) rmSync(path,{recursive:true,force:true})
 }
