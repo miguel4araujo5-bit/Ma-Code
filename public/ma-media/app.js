@@ -75,6 +75,7 @@ const ask = (title, elements, choices) => new Promise(resolve => {
 })
 $('close').onclick = () => dialog.close()
 dialog.onclose = () => {
+  if (dialog.open) return
   $('detail').replaceChildren()
   $('choices').replaceChildren()
   if (previewURL) URL.revokeObjectURL(previewURL)
@@ -397,14 +398,20 @@ document.addEventListener('drop', async event => {
     picks.length && picks.every(x => !x.files.length && !x.failed && !x.closed.length) ? 'A pasta não tem ficheiros.' : '')
 })
 select()
-$('clear').onclick = $('reset').onclick = async () => {
+$('clear').onclick = $('reset').onclick = () => {
   const left = pending(list)
-  const answer = await ask('Limpar sessão?', [
+  modal('Limpar sessão?', [
     make('p', '', 'A seleção será esquecida. Os originais ficam intactos.'),
     ...list.length ? [make('p', '', left ? 'A lista de revisão tem ' + count(left) + ' por tratar.' : 'A lista de revisão está toda tratada.')] : []
-  ], list.length ? [['Cancelar'], ['Apagar também a lista', 'all'], ['Limpar e manter a lista', 'session', 'primary']] :
-    [['Cancelar'], ['Limpar sessão', 'session', 'primary']])
-  if (!answer) return
+  ], [
+    button('Cancelar', () => dialog.close()),
+    ...list.length ? [button('Apagar também a lista', () => resetSession(true))] : [],
+    button(list.length ? 'Limpar e manter a lista' : 'Limpar sessão', () => resetSession(false), 'primary')
+  ])
+}
+function resetSession(forget) {
+  // Finish resetting before the picker can deliver another selection. The
+  // native close event is queued and may otherwise run after a new change.
   selected.clear()
   batches.clear()
   marked.clear()
@@ -413,8 +420,9 @@ $('clear').onclick = $('reset').onclick = async () => {
   plan = null
   serial = 0
   session = newSession()
-  if (answer === 'all') clearReview()
+  if (forget) clearReview()
   select()
+  dialog.close()
 }
 $('back').onclick = () => screen('selection')
 // A phone that locks its screen stops the comparison.
@@ -722,7 +730,7 @@ function draw() {
     const left = [...split].filter(id => !marked.has(id)).length
     $('actions').append(make('p', 'hint', left && [...safe].every(id => marked.has(id)) ?
       count(left) + (left === 1 ? ' ficou por marcar porque faz' : ' ficaram por marcar porque fazem') +
-        ' par com outro (Live Photo, RAW ou edição). Decide caso a caso.' :
+        ' parte de um conjunto (Live Photo, RAW ou edição). Confere os ficheiros associados.' :
       'Escolhe uma cópia para manter em cada grupo. Marca as restantes para rever.'),
       button('Marcar todas as cópias', () => {
         // The file to keep may have changed since this was drawn.

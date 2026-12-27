@@ -181,8 +181,8 @@ export function repeated(known, next) {
   for (const item of next) for (const old of seen.get(keyOf(item)) || []) {
     const a = item.path.split('/'), b = old.path.split('/'), shared = Math.min(a.length, b.length)
     if (a.slice(-shared).join('/') !== b.slice(-shared).join('/')) continue
-    // Loose files, especially from Photos, may get a new date at each pick.
-    if (shared > 1 && !item.photos && !old.photos && item.date && old.date && item.date !== old.date) continue
+    // A date can change between picks, even for folders from file providers.
+    // Leave the decision to the user instead of assuming a new copy.
     // Two folders: from the first folder that both paths have in common.
     const folder = shared > 1 ? a.slice(0, 1 - shared).join('/') : ''
     const place = folder ? [old.batch, ...b.slice(1, b.length - shared + 1)].join('/') : old.batch

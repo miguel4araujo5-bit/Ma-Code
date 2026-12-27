@@ -16,7 +16,11 @@ const types = { '.html':'text/html', '.css':'text/css', '.js':'text/javascript',
 const requests = []
 let release = ''
 const server = createServer((req, res) => {
-  requests.push(req.method + ' ' + req.url)
+  // Chromium may revalidate the service worker after navigation, even with
+  // page networking disabled. Distinguish its script check from app requests.
+  const workerCheck = req.headers['service-worker'] === 'script' &&
+    req.method === 'GET' && req.url === '/ma-media-sw.js'
+  requests.push(workerCheck ? 'worker script check' : req.method + ' ' + req.url)
   if (req.url === '/ma-media') { res.writeHead(307,{location:'/ma-media/'}); res.end(); return }
   const path = req.url === '/ma-media/' ? '/ma-media/index.html' : req.url
   if (req.method !== 'GET' || !/^\/ma-media(\/[-a-z0-9]+\.[a-z]+|-sw\.js)$/.test(path)) {
@@ -165,6 +169,7 @@ try {
       await page.locator('article .keeper').waitFor()
       await page.click('#reset')
       await page.click('#choices .primary')
+      await page.locator('#welcome').waitFor()
       assert.equal(await page.locator('#start').isVisible(),false)
       // A folder, a nested folder and an extra selection, all offline.
       await page.locator('#folderInput').setInputFiles(folder)
@@ -208,6 +213,7 @@ try {
       }
       await page.click('#clear')
       await page.click('#choices .primary')
+      await page.locator('#welcome').waitFor()
       await gallery(photoFiles)
       await gallery(photoFiles.slice(1))
       await page.getByText('1 ficheiro parece já estar na seleção').waitFor()
@@ -220,7 +226,7 @@ try {
       await page.click('[data-tab=all]')
       assert.match(await page.locator('.item').first().textContent(),/Fotos e vídeos 1.*Sem data/)
       assert.deepEqual(errors,[])
-      assert.deepEqual(requests.slice(before),[])
+      assert.deepEqual(requests.slice(before).filter(x => x !== 'worker script check'),[])
       console.log('MA Media offline + all photos + nested folders + storage isolation OK at width',width)
     } catch (error) {
       console.error(width, requests.slice(-24), errors, (await page.locator('body').innerText()).slice(0,800))
@@ -338,6 +344,7 @@ try {
     await page.click('#back')
     await page.getByRole('button',{name:'Retirar Fotos (2) da seleção'}).click()
     await choose('Outro disco')
+    await page.getByRole('button',{name:'É outra pasta'}).click()
     await page.click('#start')
     await page.locator('article').nth(2).waitFor()
     assert.equal(await left(),'3 ficheiros para rever')

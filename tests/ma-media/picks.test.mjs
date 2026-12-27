@@ -66,8 +66,12 @@ test('real copies elsewhere are compared without a question', () => {
   assert.equal(repeated(fotos, pick('Disco', ['Disco/2024/a.jpg'])).length, 0)
   assert.equal(repeated(fotos, pick('B', ['2024/a (1).jpg'])).length, 0)
   assert.equal(repeated(fotos, pick('B', ['2024/a.jpg'], { size: 6 })).length, 0)
-  assert.equal(repeated(fotos, pick('B', ['2024/a.jpg'], { date: 2000 })).length, 0)
   assert.equal(repeated(pick('A', ['Fotos/xa.jpg']), pick('B', ['a.jpg'])).length, 0)
+})
+
+test('a new date alone cannot prove a subfolder is a different copy', () => {
+  const fotos = pick('Fotos', ['Fotos/2024/a.jpg'])
+  assert.equal(repeated(fotos, pick('B', ['2024/a.jpg'], { date: 2000 })).length, 1)
 })
 
 test('photos that the system copies for each selection have no known date', () => {
