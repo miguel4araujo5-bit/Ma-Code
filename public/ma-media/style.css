@@ -50,16 +50,14 @@ h3{font-size:18px;line-height:1.35;letter-spacing:-.02em}
 #manage{margin-top:22px;width:100%}
 #manage:not([hidden])+.sources{margin-top:12px}
 #macStart>p{max-width:730px;line-height:1.5;color:#cbd5e1;margin-top:10px}
-#macStart .hint,#macExport .hint{font-size:14px;color:var(--sub)}
+#macStart .hint{font-size:14px;color:var(--sub)}
 .macActions{display:flex;flex-wrap:wrap;gap:12px;margin:21px 0 14px}
-#openMac{display:inline-flex;justify-content:center;align-items:center;gap:10px;min-height:54px;padding:10px 18px;line-height:1.25;border:1px solid #67e8f944;border-radius:15px;background:var(--glow);box-shadow:0 12px 32px #0ea5e92b;color:white;font-weight:620;text-decoration:none}
-#openMac:hover{filter:brightness(1.12)}
-#openMac:focus-visible{outline:3px solid #93c5fd;outline-offset:3px}
-#macNote,#macStart #macFallback{border-left:3px solid var(--accent);background:#67e8f908;color:#bae6fd;padding:10px 14px;margin:0 0 16px}
+#openMac,#downloadMac{display:inline-flex;justify-content:center;align-items:center;gap:10px;min-height:54px;padding:10px 18px;line-height:1.25;border:1px solid #67e8f944;border-radius:15px;background:var(--glow);box-shadow:0 12px 32px #0ea5e92b;color:white;font-weight:620;text-decoration:none}
+#openMac{background:#ffffff08;border-color:var(--line);box-shadow:none}
+#openMac:hover,#downloadMac:hover{filter:brightness(1.12)}
+#openMac:focus-visible,#downloadMac:focus-visible{outline:3px solid #93c5fd;outline-offset:3px}
+#macStart #macFallback{border-left:3px solid var(--accent);background:#67e8f908;color:#bae6fd;padding:10px 14px;margin:0 0 16px}
 #macStart #macFallback{margin:12px 0 0}
-#macExport{margin:18px 0;color:var(--sub);font-size:14px}
-#macExport summary{width:fit-content;cursor:pointer}
-#macExport .hint{margin:8px 0}
 @media(max-width:620px){.macActions>*{width:100%;font-size:15px}}
 button.danger[aria-pressed=true]{background:#71243a;color:#fff}
 button.danger{color:#ffb4b4;background:#fb718511;border-color:#fb718566}

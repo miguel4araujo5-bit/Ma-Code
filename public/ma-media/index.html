@@ -44,14 +44,13 @@
       <p>Escolhe as pastas uma vez na aplicação MA Media. Marca as cópias idênticas em lote, compara as semelhantes e confirma o envio para o Lixo.</p>
       <div class="macActions">
         <a id="openMac" href="macode-media://pastas" rel="noreferrer"><span data-icon="folder"></span>Abrir MA Media no Mac<span data-icon="arrow"></span></a>
-        <button class="outline" id="readOnly">Só analisar no Safari</button>
+        <a id="downloadMac" href="/ma-media/ma-media-mac-0.5.zip" download="MA-Media-Mac-0.5.zip"><span data-icon="download"></span>Descarregar MA Media 0.5</a>
       </div>
-      <p class="hint" id="macRequirements">O botão abre a aplicação MA Media 0.5 instalada no Mac. O Safari só permite ler os ficheiros.</p>
-      <p class="hint" id="macFallback" role="status" hidden>Se a aplicação não abriu, abre o MA Media em Aplicações e escolhe «Pastas do Mac». Este percurso também funciona na versão 0.4.</p>
+      <p class="hint" id="macRequirements">Para Mac com Apple Silicon (M1 ou posterior) e macOS 15 ou posterior. Descarrega o ZIP, descomprime-o e arrasta a aplicação MA Media para Aplicações. A análise e a eliminação são feitas na aplicação, não no navegador.</p>
+      <p class="hint">Versão de teste com assinatura local, não notarizada pela Apple. O macOS pode impedir a abertura. Experimenta primeiro com ficheiros de teste.</p>
+      <p class="hint" id="macFallback" role="status" hidden>Se a aplicação ainda não estiver instalada, descarrega-a. Se já estiver instalada, abre-a em Aplicações e escolhe «Pastas do Mac».</p>
     </section>
-    <section id="selection" aria-label="Seleção">
-      <button class="quiet" id="macBack" hidden>← Voltar às opções do Mac</button>
-      <p class="hint" id="macNote" hidden>Só análise no Safari. Para enviar ficheiros para o Lixo, começa em «Pastas do Mac» na aplicação MA Media.</p>
+    <section id="selection" aria-label="Seleção" hidden>
       <div class="heading">
         <h2 id="choiceTitle">Escolhe o que queres analisar</h2>
         <button class="quiet" id="clear" hidden>Limpar</button>
@@ -121,11 +120,6 @@
       </div>
       <div id="list"></div>
       <div class="pages" id="pages"></div>
-      <details id="macExport" hidden>
-        <summary>Exportar marcações</summary>
-        <p class="hint">Opcional. Guarda a seleção para consulta noutra sessão da aplicação para Mac. Este ficheiro não apaga fotos.</p>
-        <button class="outline" id="exportMac">Exportar seleção (.mamedia)</button>
-      </details>
       <button class="quiet" id="reset">Limpar sessão</button>
     </section>
     <div id="review" hidden>

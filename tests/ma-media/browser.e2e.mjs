@@ -12,7 +12,7 @@ const headers = read('/_headers').toString().split('/ma-media/*')[1].split('/ma-
 const csp = headers.match(/Content-Security-Policy: (.*)/)[1]
 const swCsp = read('/_headers').toString().split('/ma-media-sw.js')[1].match(/Content-Security-Policy: (.*)/)[1]
 const types = { '.html':'text/html', '.css':'text/css', '.js':'text/javascript', '.webmanifest':'application/manifest+json',
-  '.svg':'image/svg+xml', '.png':'image/png' }
+  '.svg':'image/svg+xml', '.png':'image/png', '.zip':'application/zip' }
 const requests = []
 let release = ''
 const server = createServer((req, res) => {
@@ -676,86 +676,50 @@ try {
     console.log('MA Media batch removal with one confirmation OK')
   }
 
-  // Safari on macOS has no writable directory handles. The Mac launcher
-  // comes before selection and can only ask for a folder. Web review never downloads a plan.
-  {
-    const context=await browser.newContext({locale:'pt-PT',userAgent:'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/18.4 Safari/605.1.15'})
-    await context.addInitScript(()=>{Object.defineProperty(window,'showDirectoryPicker',{value:undefined})})
+  // The Mac page is a download and launch portal in every browser.
+  // iPhone and other desktop flows above still use the web analyzer.
+  for (const [agent, writable] of [
+    ['Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/18.4 Safari/605.1.15',false],
+    ['Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 Chrome/140.0.0.0 Safari/537.36', true]
+  ]) {
+    const context=await browser.newContext({locale:'pt-PT',userAgent:agent})
+    await context.addInitScript(writable => {
+      Object.defineProperty(window,'showDirectoryPicker',{value:writable ? async () => {throw Error('Picker should not be used')} : undefined})
+    },writable)
     const page=await context.newPage(), errors=[]
     page.setDefaultTimeout(9000)
     page.on('pageerror',e=>errors.push(e.message))
-    const downloads=[]
-    page.on('download',d=>downloads.push(d))
     await page.goto(base+'/ma-media/')
     await page.locator('#macStart').waitFor()
     assert.equal(await page.locator('#selection').isVisible(),false)
     assert.equal(await page.locator('#review').isVisible(),false)
+    assert.equal(await page.locator('#readOnly').count(),0)
+    assert.equal(await page.locator('#install').isVisible(),false)
     assert.equal(await page.locator('#openMac').getAttribute('href'),'macode-media://pastas')
-    // Do not launch external programs during browser tests.
+    assert.equal(await page.locator('#downloadMac').getAttribute('href'),'/ma-media/ma-media-mac-0.5.zip')
+    // Opening the already installed native app remains possible.
     await page.locator('#openMac').evaluate(a=>a.addEventListener('click',e=>e.preventDefault()))
     await page.click('#openMac')
     await page.locator('#macFallback').waitFor()
-    await page.click('#readOnly')
-    await page.locator('#macNote').waitFor()
-    await page.click('#macBack')
-    await page.click('#readOnly')
-    assert.equal(await page.locator('#macStart').isVisible(),false)
-    assert.equal(await page.locator('#toMac').count(),0)
-    await page.evaluate(async()=>{
-      const canvas=document.createElement('canvas'), ctx=canvas.getContext('2d')
-      canvas.width=canvas.height=100
+    // Download is a real ZIP; no scanner, export, or picker is initialized.
+    const [download] = await Promise.all([page.waitForEvent('download'),page.click('#downloadMac')])
+    assert.equal(download.suggestedFilename(),'MA-Media-Mac-0.5.zip')
+    assert.deepEqual(readFileSync(await download.path()),read('/ma-media/ma-media-mac-0.5.zip'))
+    await page.evaluate(()=>{
       const data=new DataTransfer()
-      for(const i of [6,7,8]) {
-        ctx.fillStyle='#274432';ctx.fillRect(0,0,100,100)
-        ctx.fillStyle=i===8?'#eed69a':'#eed699';ctx.fillRect(0,0,70,100)
-        const blob=await new Promise(resolve=>canvas.toBlob(resolve))
-        const file=new File([blob],'reo-home.PNG',{type:'image/png',lastModified:i*1000})
-        Object.defineProperty(file,'webkitRelativePath',{value:'Downloads/Ma-Code-main-'+i+'/public/projetos/'+file.name})
-        data.items.add(file)
-      }
-      const input=document.getElementById('folderInput')
-      input.files=data.files
-      input.dispatchEvent(new Event('change'))
+      data.items.add(new File(['example'],'test.jpg',{type:'image/jpeg'}))
+      const event=new DragEvent('drop',{dataTransfer:data,cancelable:true,bubbles:true})
+      document.dispatchEvent(event)
+      if (!event.defaultPrevented) throw Error('File drop on launch page was not prevented')
     })
-    await page.click('#start')
-    await page.getByText('Marcar todas para rever').click()
-    assert.equal(await page.locator('#marked').innerText(),'1 ficheiro para rever')
-    await page.click('[data-tab=similar]')
-    const choose=page.locator('.similar .item',{hasText:'Ma-Code-main-8/'}).locator('.danger')
-    await choose.click()
-    assert.equal(await page.locator('#marked').innerText(),'2 ficheiros para rever')
-    await page.click('#reviewButton')
-    assert.equal(await page.locator('#dialogTitle').innerText(),'Rever 2 ficheiros')
-    assert.match(await page.locator('#detail').innerText(),/Ma-Code-main-8/)
-    await page.click('#close')
-    assert.deepEqual(downloads,[])
-    assert.equal(await page.locator('#exportMac').isVisible(),false)
-    // A legacy plan can only be exported explicitly, separately from the review.
-    await page.click('#macExport summary')
-    await page.click('#exportMac')
-    await page.getByRole('button',{name:'Cancelar'}).click()
-    assert.deepEqual(downloads,[])
-    await page.click('#exportMac')
-    const [download]=await Promise.all([page.waitForEvent('download'),page.getByText('Guardar .mamedia').click()])
-    assert.equal(download.suggestedFilename(),'MA-Media.mamedia')
-    const doc=JSON.parse(readFileSync(await download.path(),'utf8'))
-    assert.equal(doc.format,'ma-media-1')
-    assert.deepEqual(doc.pairs.map(p=>p.kind),['exact','similar'])
-    const [same,close]=doc.pairs
-    assert.equal(same.a.path,'Downloads/Ma-Code-main-7/public/projetos/reo-home.PNG')
-    assert.equal(same.b.path,'Downloads/Ma-Code-main-6/public/projetos/reo-home.PNG')
-    assert.equal(same.a.hash,same.b.hash)
-    assert.equal(close.a.hash,same.a.hash)
-    assert.notEqual(close.b.hash,close.a.hash)
-    assert.deepEqual(Object.keys(close.b).sort(),['hash','path','size'])
-    assert.equal(downloads.length,1)
-    await page.click('#reset')
-    await page.getByRole('button',{name:'Apagar também a lista'}).click()
-    await page.locator('#macStart').waitFor()
     assert.equal(await page.locator('#selection').isVisible(),false)
+    assert.equal(await page.locator('#results').isVisible(),false)
+    await page.click('#help')
+    assert.match(await page.locator('#detail').innerText(),/não notarizada/)
+    await page.click('#close')
     assert.deepEqual(errors,[])
     await context.close()
-    console.log('MA Media macOS launcher, read-only review without downloads and separate optional export OK')
+    console.log('MA Media Mac-only launcher and verified installer download OK')
   }
 
   // Someone who already opened the application gets the next version.
