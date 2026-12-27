@@ -2,7 +2,7 @@
 // follows the shell files: `npm run ma-media:versao` updates it and a test
 // checks it. Do not touch other MA-CODE caches.
 const prefix = 'ma-media-shell-'
-const version = '08dc61ac00b5'
+const version = '433113cdebd9'
 const cacheName = prefix + version
 const root = '/ma-media/'
 const assets = ['', 'app.js', 'scan.js', 'picks.js', 'list.js', 'manage.js', 'style.css', 'mark.svg', 'scene.svg',
