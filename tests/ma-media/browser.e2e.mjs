@@ -166,6 +166,7 @@ try {
       const first = await shown()
       await page.getByText('Ver a outra foto').click()
       await page.waitForFunction(alt => document.querySelector('.preview').alt !== alt, first)
+      if (phone) assert.ok(await page.locator('#choices .danger').isVisible())
       await page.keyboard.press('ArrowRight')
       await page.waitForFunction(alt => document.querySelector('.preview').alt === alt, first)
       await checkLayout('preview')
@@ -269,6 +270,59 @@ try {
       console.error(width, requests.slice(-24), errors, (await page.locator('body').innerText()).slice(0,800))
       throw error
     } finally { await context.close() }
+  }
+
+  // Simulate the files delivered by iOS. Exercise a large selection and
+  // several small ones, including a similar pair across different picks.
+  {
+    const context = await browser.newContext({...devices['iPhone 13'], locale:'pt-PT'})
+    const page = await context.newPage()
+    page.setDefaultTimeout(9000)
+    await page.goto(base + '/ma-media/')
+    await page.getByText('Pronto offline',{exact:true}).waitFor()
+    await context.setOffline(true)
+    const photos = await page.evaluate(async () => {
+      const canvas = document.createElement('canvas')
+      canvas.width=canvas.height=96
+      const ctx=canvas.getContext('2d')
+      return Array.from({length:32}, (_,i) => {
+        ctx.fillStyle='rgb('+(39+i)+',51,53)'; ctx.fillRect(0,0,96,96)
+        if (i===0 || i===31) {
+          ctx.fillStyle='#273335'; ctx.fillRect(0,0,96,96)
+          ctx.fillStyle=i===31 ? '#eed69a' : '#eed699'
+          ctx.fillRect(0,0,68,96)
+        }
+        return canvas.toDataURL().split(',')[1]
+      })
+    })
+    const add = async (start,end) => {
+      const [picker]=await Promise.all([page.waitForEvent('filechooser'),page.click('#photosOnly')])
+      await picker.setFiles(photos.slice(start,end).map((data,i)=>({
+        name:'imagem-'+(i+start)+'.png',mimeType:'image/png',buffer:Buffer.from(data,'base64')
+      })))
+      await page.getByText('Analisar '+end+' fotos',{exact:true}).waitFor()
+    }
+    await add(0,32)
+    await page.click('#clear')
+    await page.click('#choices .primary')
+    for (const [a,b] of [[0,10],[10,20],[20,22],[22,32]]) await add(a,b)
+    assert.match(await page.locator('#pickCounts').textContent(),/Último grupo \(10\).*32 ficheiros/)
+    await page.click('#pickScope')
+    assert.equal(await page.locator('#startLabel').innerText(),'Analisar 10 fotos')
+    await page.click('#pickScope')
+    await page.click('#start')
+    await page.locator('#results').waitFor()
+    assert.equal(await page.locator('#totals strong').first().innerText(),'32')
+    await page.click('[data-tab=similar]')
+    const pair = page.locator('article',{hasText:'imagem-31.png'})
+    assert.equal(await pair.locator('.danger').count(),2)
+    await pair.locator('.show').first().click()
+    await page.locator('#choices .danger').click()
+    await page.getByRole('dialog',{name:'Apagar no iPhone'}).waitFor()
+    assert.equal(await page.locator('.decision b').count(),2)
+    await page.getByRole('button',{name:'Cancelar'}).click()
+    await context.close()
+    console.log('MA Media 32 photos, last pick, cross-batch comparison and deletion dialog OK')
   }
 
   // Selecting the same place twice must never look like a copy of itself.

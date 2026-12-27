@@ -44,10 +44,14 @@
         <h2 id="choiceTitle">Escolhe o que queres analisar</h2>
         <button class="quiet" id="clear" hidden>Limpar</button>
       </div>
+      <div id="pickSummary" hidden>
+        <p id="pickCounts" role="status"></p>
+        <button id="pickScope" class="quiet"></button>
+      </div>
       <div id="batches"></div>
       <div id="types" role="group" aria-label="Ficheiros a analisar" hidden></div>
       <div class="sources">
-        <button class="primary" id="photosOnly" hidden><span data-icon="stack"></span>Escolher só fotos</button>
+        <button class="primary" id="photosOnly" hidden><span data-icon="stack"></span><span id="photosLabel">Escolher só fotos</span></button>
         <button class="primary" id="photos"><span data-icon="image"></span>Fotos e vídeos</button>
         <button class="outline" id="folders" hidden><span data-icon="folder"></span>Pasta inteira</button>
         <button class="outline" id="files"><span data-icon="file"></span>Ficheiros</button>
@@ -57,7 +61,7 @@
       <input type="file" id="mediaInput" accept="image/*,video/*" multiple hidden>
       <input type="file" id="fileInput" multiple hidden>
       <input type="file" id="folderInput" webkitdirectory multiple hidden>
-      <p class="hint" id="gesture" hidden><strong>Na Fototeca,</strong> experimenta deslizar o dedo sobre uma fila de fotos. Sem levantar o dedo, sobe ou desce para selecionar mais.</p>
+      <p class="hint" id="gesture" hidden><strong>Começa com 10 fotos de cada vez.</strong> Experimenta deslizar o dedo sobre várias fotos. Confirma uma só vez e espera pela contagem. Podes juntar mais antes de analisar.</p>
       <p class="hint" id="selectionHint" role="status">Podes juntar várias seleções ou arrastar os ficheiros para aqui.</p>
       <p class="hint" id="notice" role="status" hidden></p>
       <button class="quiet" id="bulkHelp"><span id="bulkLabel">Como selecionar todas as fotos?</span><span data-icon="arrow"></span></button>

@@ -180,7 +180,9 @@ $('bulkHelp').onclick = () => {
   if (isPhone) lines.push(
     make('h3', '', 'Na Fototeca'),
     make('p', '', 'Toca em “Escolher só fotos” ou “Fotos e vídeos” e escolhe Fototeca, se te for pedido. Experimenta deslizar sobre várias fotos. Se o gesto não funcionar, toca nas que queres incluir.'),
-    make('p', '', 'Confirma uma vez e espera pela contagem. O MA Media só recebe os elementos escolhidos. Não pode selecionar toda a fototeca por ti.'),
+    make('p', '', 'Confirma uma vez e espera pela contagem. Se uma foto estiver no iCloud, o iPhone pode precisar de internet. Enquanto a Fototeca estiver aberta, o MA Media ainda não tem acesso aos ficheiros.'),
+    make('h3', '', 'Se a Fototeca demorar'),
+    make('p', '', 'Experimenta grupos de 10. Toca em “Juntar mais fotos” após cada grupo. No fim, analisa tudo em conjunto para comparar também fotos de grupos diferentes. Se já tens os originais em Ficheiros, usa “Pasta inteira” para evitar a Fototeca.'),
     make('p', '', 'Uma Live Photo pode chegar sem o vídeo. Para proteger o conjunto, inclui a imagem, o vídeo e os ficheiros de edição na mesma pasta.')
   )
   if (supportsFolders) lines.push(
@@ -206,6 +208,19 @@ $('bulkHelp').onclick = () => {
 // Each control acts on its full group, including files outside the visible list.
 function select() {
   const available = [...batches.values()].flat()
+  const last = [...batches.values()].at(-1)
+  const several = isPhone && batches.size > 1
+  $('pickSummary').hidden = !several
+  $('photosLabel').textContent = available.length ? 'Juntar mais fotos' : 'Escolher só fotos'
+  if (several) {
+    $('pickCounts').textContent = 'Último grupo (' + last.length + ') · ' + count(available.length) + ' no total'
+    $('pickScope').onclick = () => {
+      const onlyLast = items.length === last.length && last.every(x => selected.has(x.id))
+      selected.clear()
+      for (const item of onlyLast ? available : last) selected.add(item.id)
+      update()
+    }
+  } else $('pickScope').onclick = null
   const groups = []
   function toggle(list, title, parent) {
     const box = document.createElement('input')
@@ -229,6 +244,8 @@ function select() {
     }
     items = available.filter(x => selected.has(x.id))
     const n = items.length
+    if (several) $('pickScope').textContent = n === last.length && last.every(x => selected.has(x.id)) ?
+      'Incluir todos os grupos (' + available.length + ')' : 'Usar só o último grupo (' + last.length + ')'
     const photos = items.reduce((n,x) => n + Number(x.kind === 'photo'), 0)
     $('choiceTitle').textContent = available.length ? 'A tua seleção' : 'Escolhe o que queres analisar'
     $('clear').hidden = $('start').hidden = $('types').hidden = !available.length
@@ -260,6 +277,7 @@ function select() {
     line.append(name, remove)
     $('batches').append(line)
   }
+  if (several) $('batches').scrollTop = $('batches').scrollHeight
   for (const [kind,title] of Object.entries(typeLabels)) {
     const list = available.filter(x => x.kind === kind)
     if (!list.length) continue
@@ -352,7 +370,7 @@ function tell(results, more = '') {
     failed && 'Não foi possível abrir ' + fmt.format(failed) + (failed === 1 ? ' item.' : ' itens.'), more
   ].filter(Boolean).join(' '))
 }
-const emptyGallery = 'Não recebemos ficheiros da Fototeca. Se confirmaste a seleção, tenta escolher menos de cada vez.'
+const emptyGallery = 'Não recebemos ficheiros da Fototeca. Se confirmaste a seleção, experimenta um grupo de 10 fotos.'
 for (const [trigger, id, name] of [
   ['photosOnly', 'photosOnlyInput', justPhotos], ['photos', 'mediaInput', photoLibrary],
   ['files', 'fileInput', 'Ficheiros'], ['folders', 'folderInput', 'Ficheiros']
@@ -704,7 +722,7 @@ async function preview(item, pair = []) {
   }
   previewURL = url
   const swap = other && button('Ver a outra foto', () => preview(other, pair), 'primary')
-  modal('Pré-visualização', [view, info], other ? [swap] : [])
+  modal('Pré-visualização', [view, info], other ? [swap, removeButton(item, other)] : [])
   swap?.focus({ preventScroll: true })
 }
 dialog.onkeydown = event => {
@@ -780,8 +798,13 @@ function exactControl(group, item, line) {
 function removeButton(item, kept, group) {
   const phone = isPhone && item.photos
   const direct = Boolean(item.access && kept.access)
-  const label = phone ? 'Apagar no iPhone…' : direct ? 'Apagar…' : 'Como apagar'
+  const label = phone ? 'Apagar no iPhone…' : direct ? 'Apagar…' : isPhone ? 'Apagar em Ficheiros…' : 'Como apagar'
   const control = button(label, () => {
+    if (previewURL) {
+      wantedPreview = null
+      URL.revokeObjectURL(previewURL)
+      previewURL = null
+    }
     const cancel = button('Cancelar', () => dialog.close())
     const message = text => make('p', '', text)
     if (item.pair || item.uncertain || treated.has(item.id) || treated.has(kept.id) || marked.has(kept.id)) {
@@ -803,7 +826,7 @@ function removeButton(item, kept, group) {
     const content = [pair]
     if (!group) content.unshift(message('São fotos diferentes. Podes perder uma imagem única. Confere ambas antes de decidir.'))
     if (phone) {
-      content.push(message('O Safari não pode apagar da Fototeca. Confirma a foto na app Fotografias ou usa o atalho abaixo. Se o nome ou a imagem não coincidirem, cancela.'))
+      content.push(message('O Safari não pode apagar da Fototeca. Abre a app Fotografias, confirma a imagem e o nome em ⓘ e toca no Lixo. Se tiveres dúvidas, cancela.'))
       const setup = make('details'), steps = make('ol')
       for (const step of [
         'Na app Atalhos, cria um atalho chamado “MA Media Rever”.',
@@ -812,9 +835,16 @@ function removeButton(item, kept, group) {
         'Adiciona “Mostrar aviso” com a opção de cancelar. Por fim, em “Apagar fotografias”, usa apenas o elemento selecionado na lista.'
       ]) steps.append(make('li', '', step))
       setup.append(make('summary', '', 'Configurar o atalho uma vez'), steps)
-      content.push(setup, message('O atalho recebe só o nome sem extensão. Escolhe uma única foto e confirma no iPhone. O resultado não é comunicado a esta página.'))
+      content.push(setup, message('Se já criaste “MA Media Rever”, podes executar o atalho com o nome sem extensão. Escolhe uma foto e confirma no iPhone. O resultado não é comunicado a esta página.'))
       const stem = item.name.replace(/\.[^.]+$/, '')
       const actions = [cancel]
+      if (stem.trim() && navigator.clipboard?.writeText) {
+        const copy = button('Copiar nome', async () => {
+          try { await navigator.clipboard.writeText(stem); copy.textContent = 'Nome copiado' }
+          catch { copy.textContent = 'Mantém o dedo sobre o nome para copiar' }
+        })
+        actions.push(copy)
+      }
       if (stem.trim()) actions.push(button('Executar atalho', () => {
         location.href = 'shortcuts://run-shortcut?name=MA%20Media%20Rever&input=text&text=' + encodeURIComponent(stem)
       }, 'primary'))
@@ -822,7 +852,7 @@ function removeButton(item, kept, group) {
       return
     }
     if (!direct) {
-      content.push(message(isPhone ? 'Abre a pasta na app Ficheiros e confirma o ficheiro antes de o apagar.' :
+      content.push(message(isPhone ? 'Abre a pasta na app Ficheiros e confirma o ficheiro antes de o apagar. Apagar uma cópia exportada não apaga a fotografia da Fototeca.' :
         'Esta seleção é só de leitura. Para apagar aqui, abre as duas fotos com “Abrir pasta com opção de apagar” no Chrome ou Edge para computador. Também podes usar o Finder ou o Explorador de Ficheiros.'))
       modal('Como apagar', content, [cancel, button('Voltar à seleção', () => { dialog.close(); screen('selection') })])
       return

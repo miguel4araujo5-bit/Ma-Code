@@ -58,6 +58,10 @@ button.danger{color:#ffb4b4;background:#fb718511;border-color:#fb718566}
 .decision>div:first-child strong{color:#ffb4b4}
 #detail ol{padding-left:20px;line-height:1.5}
 #gesture strong{color:#cffafe}
+#pickSummary{margin-top:12px;background:#67e8f90d;color:#cffafe;border-radius:14px;padding:10px 14px 0;font-size:14px}
+#pickScope{padding-inline:0;min-height:44px;font-size:14px}
+#pickSummary:not([hidden])+#batches{max-height:28svh;overflow:auto;overscroll-behavior:contain}
+#detail .decision b{user-select:text;-webkit-user-select:text}
 #selectionHint:empty{display:none}
 #folders{color:#cffafe;background:#67e8f90e;border-color:#67e8f940}
 #bulkHelp{font-size:14px;padding:6px 0;min-height:44px;margin-bottom:-6px}
