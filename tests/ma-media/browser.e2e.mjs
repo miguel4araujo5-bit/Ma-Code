@@ -23,7 +23,8 @@ const server = createServer((req, res) => {
   requests.push(workerCheck ? 'worker script check' : req.method + ' ' + req.url)
   if (req.url === '/ma-media') { res.writeHead(307,{location:'/ma-media/'}); res.end(); return }
   const path = req.url === '/ma-media/' ? '/ma-media/index.html' : req.url
-  if (req.method !== 'GET' || !/^\/ma-media(\/[-a-z0-9]+\.[a-z]+|-sw\.js)$/.test(path)) {
+  const isMacInstaller = path === '/ma-media/ma-media-mac-0.5.zip'
+  if (req.method !== 'GET' || (!isMacInstaller && !/^\/ma-media(\/[-a-z0-9]+\.[a-z]+|-sw\.js)$/.test(path))) {
     res.writeHead(404); res.end(); return
   }
   try {
