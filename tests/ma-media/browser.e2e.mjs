@@ -129,15 +129,24 @@ try {
       assert.match(await page.locator('.item').first().textContent(),/teste-1.png/)
       if (phone) {
         assert.equal(await page.locator('#manage').isVisible(),false)
+        // Photos deletes them all at once. No button promises what Safari cannot do.
+        assert.match(await page.locator('#phoneDelete').innerText(),/Duplicados[^]*Selecionar tudo[^]*Combinar/)
+        assert.match(await page.locator('#phoneDelete').innerText(),/podem ser diferentes/)
+        assert.equal(await page.locator('#deleteMarked').isVisible(),false)
+        assert.equal(await page.locator('article .danger').innerText(),'Como apagar')
         await page.locator('article .danger').click()
-        await page.getByRole('button',{name:'Executar atalho'}).waitFor()
+        assert.equal(await page.getByRole('button',{name:'Executar atalho'}).isVisible(),false)
+        assert.equal(await page.getByRole('button',{name:'Executar atalho'}).count(),0)
+        await page.getByRole('button',{name:'Cancelar'}).waitFor()
         await checkLayout('iPhone removal')
         await page.click('#close')
         await page.click('[data-tab=similar]')
         await page.locator('.item',{hasText:'teste-2.png'}).locator('.danger').click()
         await page.getByText('São fotos diferentes.',{exact:false}).waitFor()
-        await page.getByRole('button',{name:'Executar atalho'}).waitFor()
+        assert.equal(await page.getByRole('button',{name:'Executar atalho'}).count(),0)
+        await page.getByRole('button',{name:'Cancelar'}).waitFor()
         await page.click('#close')
+        assert.equal(await page.locator('#phoneDelete').isVisible(),false)
         await page.click('[data-tab=exact]')
         assert.equal(await page.locator('#totals strong').first().textContent(),'3')
       }
@@ -598,6 +607,73 @@ try {
     assert.equal(await page.locator('#start').isDisabled(),true)
     await context.close()
     console.log('MA Media explicit removal of similar and exact photos in an isolated directory OK')
+  }
+
+  // All marked copies go with one confirmation. Whatever changed stays.
+  {
+    const context = await browser.newContext({locale:'pt-PT'})
+    const page = await context.newPage(), errors = []
+    page.setDefaultTimeout(9000)
+    page.on('pageerror',e=>errors.push(e.message))
+    await page.goto(base + '/ma-media/')
+    await page.getByText('Pronto offline', {exact:true}).waitFor()
+    await page.evaluate(async () => {
+      const root = await (await navigator.storage.getDirectory()).getDirectoryHandle('Lote',{create:true})
+      window.showDirectoryPicker = async () => root
+      window.write = async (path, text) => {
+        const parts = path.split('/'), name = parts.pop()
+        let dir = root
+        for (const part of parts) dir = await dir.getDirectoryHandle(part,{create:true})
+        const writer = await (await dir.getFileHandle(name,{create:true})).createWritable()
+        await writer.write(text)
+        await writer.close()
+      }
+      window.tree = async (dir = root, path = '') => {
+        const out = []
+        for await (const entry of dir.values()) {
+          if (entry.kind === 'directory') out.push(...await tree(entry,path + entry.name + '/'))
+          else out.push(path + entry.name)
+        }
+        return out.sort()
+      }
+      for (let i = 0; i < 6; i++) for (const place of ['', 'Disco/', 'Disco/Antigas/']) await write(place + 'foto-' + i + '.jpg','conteúdo ' + i)
+      await write('unica.jpg','só há uma')
+      // A Live Photo and its copy are never split by a batch.
+      for (const place of ['', 'Disco/']) for (const name of ['IMG_1.HEIC','IMG_1.MOV']) await write(place + name,'par ' + name)
+    })
+    const label = '#deleteMarked'
+    await page.uncheck('#visual')
+    await page.click('#manage')
+    await page.click('#start')
+    await page.locator('article .keeper').first().waitFor()
+    assert.equal(await page.locator(label).isVisible(),false)
+    await page.getByText('Marcar todas as cópias').click()
+    assert.equal(await page.locator(label).innerText(),'Apagar 12 cópias…')
+    // The count follows each box.
+    await page.locator('.item .check input:checked').first().uncheck()
+    assert.equal(await page.locator(label).innerText(),'Apagar 11 cópias…')
+    await page.click(label)
+    assert.match(await page.locator('#detail').innerText(),/não passa pelo Lixo/)
+    assert.match(await page.locator('#detail').innerText(),/2 ficheiros marcados ficam na lista/)
+    await page.getByRole('button',{name:'Cancelar'}).click()
+    assert.equal((await page.evaluate(() => tree())).length,23)
+    // One copy and one file to keep change after the comparison.
+    const kept = await page.evaluate(() => [...document.querySelectorAll('.item:has(.keeper)')].map(x => x.textContent))
+    await page.evaluate(async () => { await write('Disco/foto-5.jpg','editada'); await write('Disco/Antigas/foto-5.jpg','editada') })
+    await page.click(label)
+    await page.getByRole('button',{name:'Apagar 11 cópias'}).last().click()
+    await page.getByText('por apagar.',{exact:false}).waitFor()
+    assert.match(await page.locator('#detail').innerText(),/1 cópia ficou por apagar/)
+    const left = await page.evaluate(() => tree())
+    for (let i = 0; i < 6; i++) assert.ok(left.some(path => path.endsWith('foto-' + i + '.jpg')),'foto-' + i)
+    assert.ok(left.includes('foto-5.jpg') && left.includes('Disco/foto-5.jpg') && left.includes('Disco/Antigas/foto-5.jpg'))
+    assert.ok(left.includes('unica.jpg') && left.filter(path => /IMG_1/.test(path)).length === 4)
+    assert.ok(left.length < 23 && kept.length)
+    await page.getByRole('button',{name:'Continuar'}).click()
+    await page.locator('#results').waitFor()
+    assert.deepEqual(errors,[])
+    await context.close()
+    console.log('MA Media batch removal with one confirmation OK')
   }
 
   // Safari on macOS has no writable directory handles. The Mac launcher

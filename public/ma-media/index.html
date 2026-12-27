@@ -62,13 +62,13 @@
       </div>
       <div id="batches"></div>
       <div id="types" role="group" aria-label="Ficheiros a analisar" hidden></div>
+      <button class="primary" id="manage" hidden><span data-icon="folder"></span>Abrir pasta com opção de apagar</button>
       <div class="sources">
         <button class="primary" id="photosOnly" hidden><span data-icon="stack"></span><span id="photosLabel">Escolher só fotos</span></button>
         <button class="primary" id="photos"><span data-icon="image"></span>Fotos e vídeos</button>
         <button class="outline" id="folders" hidden><span data-icon="folder"></span>Pasta inteira</button>
         <button class="outline" id="files"><span data-icon="file"></span>Ficheiros</button>
       </div>
-      <button class="outline" id="manage" hidden><span data-icon="folder"></span>Abrir pasta com opção de apagar</button>
       <input type="file" id="photosOnlyInput" accept="image/*" multiple hidden>
       <input type="file" id="mediaInput" accept="image/*,video/*" multiple hidden>
       <input type="file" id="fileInput" multiple hidden>
@@ -103,6 +103,16 @@
         <button data-tab="similar">Semelhantes</button>
         <button data-tab="all">Todos</button>
       </div>
+      <div id="phoneDelete" hidden>
+        <h2>Apagar todas as repetidas</h2>
+        <p>O Safari não pode apagar fotos da Fototeca. A app Fotografias permite combinar os seus próprios duplicados em lote:</p>
+        <ol>
+          <li>Abre <b>Fotografias</b> e toca em <b>Coleções</b>.</li>
+          <li>Em Utilitários, abre <b>Duplicados</b>.</li>
+          <li>Toca em <b>Selecionar</b>, em <b>Selecionar tudo</b> e em <b>Combinar</b>. Confirma.</li>
+        </ol>
+        <p class="hint">Os grupos do iPhone podem ser diferentes dos grupos marcados no MA Media. Revê-os antes de combinar. O iPhone escolhe a versão a manter. Se não vires Duplicados, o iPhone ainda não encontrou repetidas: a procura é automática e pode demorar.</p>
+      </div>
       <div class="heading" id="actions"></div>
       <div id="filters" hidden>
         <input id="search" type="search" placeholder="Pesquisar pelo nome" autocomplete="off" autocorrect="off" spellcheck="false" aria-label="Pesquisar pelo nome">
@@ -120,6 +130,7 @@
     </section>
     <div id="review" hidden>
       <span><span id="marked" role="status"></span><small id="listNote"></small></span>
+      <button class="danger" id="deleteMarked" hidden></button>
       <button class="primary" id="reviewButton">Rever lista<span data-icon="arrow"></span></button>
     </div>
     <footer>
