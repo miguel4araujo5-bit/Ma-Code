@@ -91,7 +91,7 @@ test('page isolated from main routes, trackers and network APIs', () => {
   assert.match(html, /content="noindex,nofollow/)
   assert.match(html, /connect-src 'none'/)
   assert.doesNotMatch(html, /https?:|src="\/src|<form/)
-  const scripts = ['app.js', 'scan.js', 'picks.js'].map(name => read('ma-media/' + name)).join('')
+  const scripts = ['app.js', 'scan.js', 'picks.js', 'manage.js'].map(name => read('ma-media/' + name)).join('')
   const network = /fetch\(|XMLHttpRequest|sendBeacon|WebSocket|indexedDB|sessionStorage|innerHTML|https?:\/\/(?!www.w3.org\/2000\/svg)/
   assert.doesNotMatch(scripts + read('ma-media/list.js'), network)
   // Only the review list is stored, and only by its own module.

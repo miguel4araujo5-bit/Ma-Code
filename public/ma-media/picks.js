@@ -44,13 +44,13 @@ export async function readFolder(folder, { signal, report = () => {} }) {
 // system made for this selection, so its date says nothing about the original.
 export function readPick(files, { key, batch, photos = false, since = Infinity }) {
   const items = [], together = new Map()
-  for (const { file, path: raw } of files) {
+  for (const { file, path: raw, access } of files) {
     // The same accented name can arrive in two Unicode forms on a Mac.
     const path = raw.normalize(), kind = mediaType(file, path)
     const name = path.slice(path.lastIndexOf('/') + 1)
     if (!kind && (!sidecar.test(name) || isClosed(path))) continue
     const item = kind && {
-      file, kind, batch, photos, path, name, id: key + '-' + items.length,
+      file, kind, batch, photos, path, name, access, id: key + '-' + items.length,
       date: file.lastModified < since ? file.lastModified : 0
     }
     if (item) items.push(item)
