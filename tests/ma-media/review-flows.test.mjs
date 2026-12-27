@@ -121,6 +121,70 @@ const live = { 'Fotos/IMG_1.HEIC': 'image', 'Fotos/IMG_1.MOV': 'video' }
 const extra = { 'Disco/copia.HEIC': 'image' }
 const identical = { 'A/antiga.jpg': 'imagem', 'A/nova.jpg': 'imagem' }
 
+async function phoneApp(t) {
+  t.mock.getter(globalThis, 'navigator', () => ({ userAgent: 'iPhone', standalone: true }))
+  const app = await openApp(new Map(), false)
+  for (const id of ['photosOnlyInput', 'mediaInput']) app.element(id).onclick = () => {}
+  return app
+}
+
+test('iPhone · a espera, o cancelamento e a seleção vazia preservam a seleção anterior', async t => {
+  const app = await phoneApp(t)
+  await app.add(identical)
+  t.mock.timers.enable({ apis: ['setTimeout'] })
+  const input = app.element('photosOnlyInput'), notice = app.element('notice')
+  app.element('photosOnly').click()
+  t.mock.timers.tick(1000)
+  assert.equal(notice.hidden, true)
+  t.mock.timers.tick(2000)
+  assert.match(notice.textContent, /espera pela contagem/)
+  input.dispatchEvent(new Event('cancel'))
+  assert.match(notice.textContent, /Não recebemos ficheiros/)
+  app.element('photosOnly').click()
+  input.files = []
+  await input.onchange()
+  t.mock.timers.tick(3000)
+  assert.match(notice.textContent, /Não recebemos ficheiros/)
+  input.files = [new File([], 'vazia.jpg')]
+  await input.onchange()
+  assert.match(notice.textContent, /Não recebemos fotos/)
+  assert.equal(app.element('startLabel').textContent, 'Analisar 2 fotos')
+  app.element('photosOnly').click()
+  input.files = [new File(['foo'], 'outra.heic')]
+  await input.onchange()
+  t.mock.timers.tick(3000)
+  assert.equal(notice.hidden, true)
+  assert.equal(app.element('startLabel').textContent, 'Analisar 3 fotos')
+})
+
+test('iPhone · só fotos exclui vídeos e preserva a ligação a um MOV entregue com a imagem', async t => {
+  const app = await phoneApp(t)
+  const input = app.element('photosOnlyInput')
+  app.element('photosOnly').click()
+  input.files = [new File(['image'], 'A.HEIC'), new File(['clip'], 'A.MOV'),
+    new File(['clip'], 'outra.jpg', { type: 'video/mp4' }), new File(['image'], 'copia.HEIC')]
+  await input.onchange()
+  assert.equal(app.element('startLabel').textContent, 'Analisar 2 fotos')
+  assert.match(app.element('notice').textContent, /só entram fotos/)
+  await app.scan()
+  app.bulk()
+  assert.equal(app.keep(), 'A.HEIC')
+  assert.equal(app.first('totals','strong').textContent, '2')
+})
+
+test('iPhone · o aviso de conversão só aparece ao receber vídeos da Fototeca', async t => {
+  const app = await phoneApp(t)
+  const input = app.element('mediaInput')
+  await app.add({ 'filme.mov': 'a' })
+  assert.equal(app.element('notice').hidden, true)
+  for (const name of ['uma.jpeg', 'outro.mov']) {
+    app.element('photos').click()
+    input.files = [new File(['foo'], name)]
+    await input.onchange()
+    assert.equal(app.element('notice').textContent.includes('converter vídeos'), name.endsWith('.mov'))
+  }
+})
+
 test('C1 · A mesma subpasta não é contada duas vezes após confirmação', async () => {
   const a = await openApp()
   await a.add({ 'Fotos/2024/IMG_1.HEIC': 'image', 'Fotos/2024/IMG_1.MOV': 'video' })

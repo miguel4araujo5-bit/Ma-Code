@@ -85,9 +85,13 @@ try {
       await checkLayout('home')
       assert.equal(await page.locator('#folders').isVisible(), true)
       assert.equal(await page.locator('#mediaInput').evaluate(el => el.multiple),true)
+      assert.equal(await page.locator('#mediaInput').getAttribute('accept'),'image/*,video/*')
+      assert.equal(await page.locator('#photosOnly').isVisible(),phone)
+      assert.equal(await page.locator('#gesture').isVisible(),phone)
+      if (phone) assert.match(await page.locator('#gesture').innerText(),/deslizar o dedo/)
       assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).colorScheme),'dark')
       await page.click('#bulkHelp')
-      await page.getByRole('dialog',{name:'Selecionar todas as fotos'}).waitFor()
+      await page.getByRole('dialog',{name:phone ? 'Selecionar várias fotos' : 'Selecionar todas as fotos'}).waitFor()
       if (phone) assert.match(await page.locator('#detail').innerText(),/No meu iPhone/)
       await checkLayout('help')
       await page.click('#close')
@@ -123,6 +127,20 @@ try {
       assert.equal(await page.locator('article').count(),1)
       assert.equal(await page.locator('.item .check input:checked').count(),0)
       assert.match(await page.locator('.item').first().textContent(),/teste-1.png/)
+      if (phone) {
+        assert.equal(await page.locator('#manage').isVisible(),false)
+        await page.locator('article .danger').click()
+        await page.getByRole('button',{name:'Executar atalho'}).waitFor()
+        await checkLayout('iPhone removal')
+        await page.click('#close')
+        await page.click('[data-tab=similar]')
+        await page.locator('.item',{hasText:'teste-2.png'}).locator('.danger').click()
+        await page.getByText('São fotos diferentes.',{exact:false}).waitFor()
+        await page.getByRole('button',{name:'Executar atalho'}).waitFor()
+        await page.click('#close')
+        await page.click('[data-tab=exact]')
+        assert.equal(await page.locator('#totals strong').first().textContent(),'3')
+      }
       await page.getByText('Marcar todas as cópias').click()
       await page.locator('article button.outline').click()
       assert.equal(await page.locator('.item .check input:checked').count(),1)
@@ -207,15 +225,18 @@ try {
       assert.equal(await page.locator('#types input').count(),1)
       // A phone hands over a new temporary copy, dated now, on every selection.
       const photoFiles = ['IMG_1.jpeg','IMG_2.jpeg'].map(name => ({ name,mimeType:'image/jpeg',buffer:Buffer.from(name) }))
-      const gallery = async files => {
-        const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.click('#photos')])
+      const gallery = async (files, only = false) => {
+        const [chooser] = await Promise.all([page.waitForEvent('filechooser'), page.click(only ? '#photosOnly' : '#photos')])
+        assert.ok(chooser.isMultiple())
+        assert.equal(await chooser.element().getAttribute('accept'),only ? 'image/*' : 'image/*,video/*')
         await chooser.setFiles(files)
       }
       await page.click('#clear')
       await page.click('#choices .primary')
       await page.locator('#welcome').waitFor()
       await gallery(photoFiles)
-      await gallery(photoFiles.slice(1))
+      // A pick from the other button is still from the same library.
+      await gallery(photoFiles.slice(1),phone)
       await page.getByText('1 ficheiro parece já estar na seleção').waitFor()
       await checkLayout('question')
       await page.getByRole('button',{name:'É o mesmo'}).click()
@@ -225,6 +246,22 @@ try {
       await page.getByText('Sem duplicados idênticos').waitFor()
       await page.click('[data-tab=all]')
       assert.match(await page.locator('.item').first().textContent(),/Fotos e vídeos 1.*Sem data/)
+      if (phone) {
+        await page.click('#back')
+        const video = { name:'clip.mov',mimeType:'video/quicktime',buffer:Buffer.from('v') }
+        // accept is a hint. If a picker returns a movie as well, exclude it.
+        await gallery([{ ...photoFiles[0], name:'extra.jpeg' }, video],true)
+        await page.getByText('Analisar 3 fotos').waitFor()
+        assert.match(await page.locator('#notice').innerText(),/só entram fotos/)
+        assert.equal(await page.getByRole('checkbox',{name:'Todos os vídeos'}).count(),0)
+        await page.locator('#photosOnlyInput').dispatchEvent('change')
+        await page.getByText('Não recebemos ficheiros da Fototeca').waitFor()
+        assert.equal(await page.locator('#startLabel').innerText(),'Analisar 3 fotos')
+        await gallery([video])
+        await page.getByText('O iPhone pode converter vídeos').waitFor()
+        assert.equal(await page.locator('#startLabel').innerText(),'Analisar 4 ficheiros')
+        await checkLayout('photo picker and video notice')
+      }
       assert.deepEqual(errors,[])
       assert.deepEqual(requests.slice(before).filter(x => x !== 'worker script check'),[])
       console.log('MA Media offline + all photos + nested folders + storage isolation OK at width',width)
@@ -458,6 +495,55 @@ try {
     assert.deepEqual(errors,[])
     await context.close()
     console.log('MA Media drag and drop OK')
+  }
+
+  // Real file and directory handles in an isolated browser sandbox. No user files.
+  {
+    const context = await browser.newContext({locale:'pt-PT'})
+    const page = await context.newPage()
+    page.setDefaultTimeout(7000)
+    await page.goto(base + '/ma-media/')
+    await page.getByText('Pronto offline', {exact:true}).waitFor()
+    await page.evaluate(async () => {
+      const dir = await (await navigator.storage.getDirectory()).getDirectoryHandle('Ensaio',{create:true})
+      window.showDirectoryPicker = async () => dir
+      const canvas = document.createElement('canvas')
+      canvas.width = canvas.height = 120
+      const ctx = canvas.getContext('2d')
+      for (const [name,colour] of [['A.png','#eed699'],['B.png','#eed699'],['C.png','#eed69a']]) {
+        ctx.fillStyle='#274432'; ctx.fillRect(0,0,120,120)
+        ctx.fillStyle=colour; ctx.fillRect(0,0,80,120)
+        const writer = await (await dir.getFileHandle(name,{create:true})).createWritable()
+        await writer.write(await new Promise(resolve=>canvas.toBlob(resolve)))
+        await writer.close()
+      }
+    })
+    const names = () => page.evaluate(async () => {
+      const dir = await window.showDirectoryPicker(), files=[]
+      for await(const name of dir.keys()) files.push(name)
+      return files.sort()
+    })
+    await page.click('#manage')
+    await page.click('#start')
+    await page.locator('article .keeper').waitFor()
+    const kept = await page.locator('.item:has(.keeper) strong').innerText()
+    await page.locator('article .danger').click()
+    await page.getByRole('button',{name:'Cancelar'}).click()
+    assert.equal((await names()).length,3)
+    for (const similar of [true,false]) {
+      if (similar) {
+        await page.click('[data-tab=similar]')
+        await page.locator('.item',{hasText:'C.png'}).locator('.danger').click()
+        await page.getByText('São fotos diferentes.',{exact:false}).waitFor()
+      } else await page.locator('article .danger').click()
+      await page.getByRole('button',{name:'Apagar este ficheiro'}).click()
+      await page.getByText('Ficheiro apagado',{exact:true}).waitFor()
+      await page.getByRole('button',{name:'Continuar'}).click()
+      assert.deepEqual(await names(),similar ? ['A.png','B.png'] : [kept])
+    }
+    assert.equal(await page.locator('#start').isDisabled(),true)
+    await context.close()
+    console.log('MA Media explicit removal of similar and exact photos in an isolated directory OK')
   }
 
   // Someone who already opened the application gets the next version.

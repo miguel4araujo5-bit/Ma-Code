@@ -2,10 +2,10 @@
 // follows the shell files: `npm run ma-media:versao` updates it and a test
 // checks it. Do not touch other MA-CODE caches.
 const prefix = 'ma-media-shell-'
-const version = '40f69152ef41'
+const version = '40c54f489121'
 const cacheName = prefix + version
 const root = '/ma-media/'
-const assets = ['', 'app.js', 'scan.js', 'picks.js', 'list.js', 'style.css', 'mark.svg', 'scene.svg',
+const assets = ['', 'app.js', 'scan.js', 'picks.js', 'list.js', 'manage.js', 'style.css', 'mark.svg', 'scene.svg',
   'app.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'].map(name => root + name)
 
 self.addEventListener('install', event => {

@@ -34,7 +34,7 @@
         <div class="copy">
           <p class="eyebrow"><span data-icon="lock"></span>Só neste dispositivo</p>
           <h1>Encontra os <em>duplicados.</em></h1>
-          <p>Compara fotografias, vídeos e áudio. Decide que cópias queres manter.</p>
+          <p>Compara fotos, vídeos e áudio. Escolhe o que fica e liberta espaço.</p>
         </div>
         <img src="/ma-media/scene.svg" alt="" width="460" height="284" class="scene">
       </div>
@@ -47,23 +47,27 @@
       <div id="batches"></div>
       <div id="types" role="group" aria-label="Ficheiros a analisar" hidden></div>
       <div class="sources">
+        <button class="primary" id="photosOnly" hidden><span data-icon="stack"></span>Escolher só fotos</button>
         <button class="primary" id="photos"><span data-icon="image"></span>Fotos e vídeos</button>
         <button class="outline" id="folders" hidden><span data-icon="folder"></span>Pasta inteira</button>
         <button class="outline" id="files"><span data-icon="file"></span>Ficheiros</button>
       </div>
+      <button class="outline" id="manage" hidden><span data-icon="folder"></span>Abrir pasta com opção de apagar</button>
+      <input type="file" id="photosOnlyInput" accept="image/*" multiple hidden>
       <input type="file" id="mediaInput" accept="image/*,video/*" multiple hidden>
       <input type="file" id="fileInput" multiple hidden>
       <input type="file" id="folderInput" webkitdirectory multiple hidden>
+      <p class="hint" id="gesture" hidden><strong>Na Fototeca,</strong> experimenta deslizar o dedo sobre uma fila de fotos. Sem levantar o dedo, sobe ou desce para selecionar mais.</p>
       <p class="hint" id="selectionHint" role="status">Podes juntar várias seleções ou arrastar os ficheiros para aqui.</p>
-      <button class="quiet" id="bulkHelp">Como selecionar todas as fotos?<span data-icon="arrow"></span></button>
+      <p class="hint" id="notice" role="status" hidden></p>
+      <button class="quiet" id="bulkHelp"><span id="bulkLabel">Como selecionar todas as fotos?</span><span data-icon="arrow"></span></button>
       <div class="settings">
         <label class="option">
           <input type="checkbox" id="visual" checked>
-          <span>Procurar também fotos semelhantes<small>Só para revisão. Ficam separadas das cópias idênticas.</small></span>
+          <span>Procurar também fotos semelhantes<small>Compara-as lado a lado e decide uma a uma.</small></span>
         </label>
         <button id="start" class="primary" hidden><span id="startLabel">Analisar</span><span data-icon="arrow"></span></button>
       </div>
-      <p class="hint" id="notice" role="status" hidden></p>
     </section>
     <section id="progress" hidden>
       <div class="heading"><h2 id="phase" role="status">A comparar</h2><button class="outline" id="cancel">Cancelar</button></div>
@@ -98,7 +102,7 @@
       <button class="primary" id="reviewButton">Rever lista<span data-icon="arrow"></span></button>
     </div>
     <footer>
-      <p><span data-icon="shield"></span>Os originais ficam intactos. A análise é local.</p>
+      <p><span data-icon="shield"></span>A análise é local. Nada é apagado automaticamente.</p>
       <button class="quiet" id="install"><span data-icon="phone"></span>Usar sem internet</button>
     </footer>
     <noscript>Ativa o JavaScript para comparar ficheiros neste dispositivo.</noscript>

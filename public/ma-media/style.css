@@ -47,6 +47,18 @@ h3{font-size:18px;line-height:1.35;letter-spacing:-.02em}
 .sources{margin-top:21px;flex-wrap:wrap}
 .sources button{flex:auto;min-height:58px}
 #photos{flex-grow:1.35}
+#manage{margin-top:12px;width:100%;color:#cffafe;border-color:#67e8f940}
+button.danger{color:#ffb4b4;background:#fb718511;border-color:#fb718566}
+#choices .danger{background:#9f243e;color:#fff}
+.decision{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:8px 0 14px}
+.decision>div{min-width:0;font-size:14px}
+.decision .thumb{width:100%;height:145px;margin:6px 0}
+.decision canvas{object-fit:contain}
+.decision strong{display:block;color:#a5f3fc}
+.decision>div:first-child strong{color:#ffb4b4}
+#detail ol{padding-left:20px;line-height:1.5}
+#gesture strong{color:#cffafe}
+#selectionHint:empty{display:none}
 #folders{color:#cffafe;background:#67e8f90e;border-color:#67e8f940}
 #bulkHelp{font-size:14px;padding:6px 0;min-height:44px;margin-bottom:-6px}
 #types,.type,.batchName{display:flex;align-items:center;gap:10px}
@@ -58,7 +70,7 @@ h3{font-size:18px;line-height:1.35;letter-spacing:-.02em}
 .type span{color:var(--accent);font-variant-numeric:tabular-nums}
 .dragging{border:1px dashed var(--accent);background:#0b1b29}
 #selection:has(#types:not([hidden])) .sources button{min-height:46px;font-size:15px}
-#selection:has(#types:not([hidden])) #photos{background:#ffffff08;border-color:var(--line);box-shadow:none}
+#selection:has(#types:not([hidden])) .sources .primary{background:#ffffff08;border-color:var(--line);box-shadow:none}
 .option:has(input:disabled){opacity:.58}
 .hint,small,footer{color:var(--sub);line-height:1.45}
 .hint,footer{font-size:15px}
@@ -109,6 +121,7 @@ canvas{width:100%;height:100%;object-fit:cover}
 #review{position:sticky;bottom:max(8px,env(safe-area-inset-bottom));border:1px solid #25435d;padding:10px 14px;background:#0f1b2d;box-shadow:0 8px 30px #0007;margin:16px 0;font-weight:600;font-size:15px}
 #review button{flex:none;min-height:46px}
 #reset{display:flex;margin:5px auto}
+#results button{scroll-margin-bottom:100px}
 dialog{color:inherit;padding:0 24px 20px;width:min(550px,94vw);max-height:88vh;max-height:88dvh;overscroll-behavior:contain}
 dialog::backdrop{background:#01030bd9}
 dialog .heading{background:var(--panel);position:sticky;top:0;padding:16px 0 12px;z-index:1}
@@ -133,7 +146,8 @@ dialog .heading{background:var(--panel);position:sticky;top:0;padding:16px 0 12p
 /* Similar photos side by side and whole, large enough to compare. */
 .similar article{display:grid;grid-template-columns:1fr 1fr;column-gap:16px}
 .similar .heading{grid-column:1/-1}
-.similar .item{align-items:flex-start;padding:14px 0 6px}
+.similar .item{align-items:stretch;flex-direction:column;padding:14px 0 6px;min-width:0}
+.similar .item .danger{align-self:stretch;font-size:14px;padding-inline:5px}
 .similar .show{flex-direction:column;align-items:stretch;gap:10px}
 .similar .thumb{width:100%;height:auto;aspect-ratio:1;font-size:14px}
 .similar canvas{object-fit:contain}
@@ -180,8 +194,8 @@ dialog .heading{background:var(--panel);position:sticky;top:0;padding:16px 0 12p
   section{padding:20px 17px}
   h2{font-size:20px}
   .sources{margin-top:17px;display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:8px}
-  #photos,.sources:has(#folders[hidden]) #files{grid-column:1/-1}
-  .sources .outline,#selection:has(#types:not([hidden])) .sources .outline{font-size:14px;gap:6px;padding-inline:5px}
+  #photosOnly[hidden]+#photos,.sources:has(#folders[hidden]) #files{grid-column:1/-1}
+  .sources .outline,.sources #photosOnly,#selection:has(#types:not([hidden])) .sources button{font-size:14px;gap:6px;padding-inline:5px}
   .type{flex:auto;gap:8px;padding-inline:10px}
   .type span{margin-left:auto}
   .brand small{font-size:9px}
@@ -209,7 +223,9 @@ dialog .heading{background:var(--panel);position:sticky;top:0;padding:16px 0 12p
   footer p{font-size:13px}
 }
 @media(max-width:370px){
+  #review{position:static}
   .wide{display:none}
+  #photosOnly,#photos{grid-column:1/-1}
   body{padding-inline:11px}
   .hero{padding:6px 1px}
   .right{gap:3px}

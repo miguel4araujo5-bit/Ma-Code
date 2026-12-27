@@ -1,6 +1,7 @@
 import { compare, decodePhoto, repeatedBytes } from './scan.js'
 import { checkEdits, chooseKeepers, inLibrary, linkConfirmed, partners, placeOf, readFolder, readPick, repeated, safeCopies } from './picks.js'
 import { load, merge, pending, storageKey, store, toText } from './list.js'
+import { readDirectory, removeOne } from './manage.js'
 
 const $ = id => document.getElementById(id)
 const make = (tag, className = '', text = '') => {
@@ -18,6 +19,7 @@ const icons = {
   lock: 'M7 10V7a5 5 0 0 1 10 0v3M6 10h12a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2M12 14v3',
   help: 'M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0M9 9a3 3 0 1 1 5 2c-1 1-2 1-2 3M12 17v.1',
   image: 'M5 3h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM3 17l6-6 5 5 2-2 5 5M16 8a1 1 0 1 0 0 .1Z',
+  stack: 'M9 3h10a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM7 14l5-5 4 4 2-2 3 3M16 7h.01M3 7v12a2 2 0 0 0 2 2h12',
   file: 'M6 2h8l5 5v15H5V2h1M14 2v6h5M9 13h6M9 17h4',
   folder: 'M3 19V5a2 2 0 0 1 2-2h5l2 3h7a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2ZM3 10h18',
   phone: 'M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Zm4 16h2',
@@ -86,7 +88,8 @@ function help() {
   const phone = [
     title('No iPhone'),
     text('No Safari, escolhe Partilhar e depois Adicionar ao ecrã principal. Abre o ícone com internet uma vez e espera por “Pronto offline”. Se os dados do site forem limpos, volta a abri-lo com internet.'),
-    text('A partir do iOS 18.4 podes escolher uma pasta inteira em Ficheiros. Em Fotografias, o sistema só disponibiliza os elementos que selecionares.')
+    text('Em “Escolher só fotos”, o seletor pede imagens. Para incluir vídeos, usa “Fotos e vídeos”. O MA Media só recebe o que escolheres. A partir do iOS 18.4 podes escolher uma pasta inteira em Ficheiros.'),
+    text('Depois de confirmares, espera pela contagem. O iPhone pode demorar a preparar os ficheiros e converter vídeos. Se precisares de comparar os originais, escolhe-os em Ficheiros.')
   ], mac = [
     title('No Mac'),
     text('Arrasta pastas ou ficheiros para a janela. Para a abrir como aplicação, no Safari escolhe Ficheiro e depois Adicionar à Dock (macOS Sonoma ou posterior). No Chrome ou no Edge, usa o botão de instalar na barra de endereço.'),
@@ -99,7 +102,9 @@ function help() {
     text('A aplicação compara o conteúdo recebido. Os grupos idênticos têm o mesmo tamanho e a mesma assinatura SHA-256 em todos os blocos. As fotos semelhantes são sugestões visuais para conferires.'),
     title('O que fica no dispositivo'),
     text('A aplicação fica disponível offline. A seleção e as pré-visualizações ficam apenas nesta sessão. A análise é local e o MA-CODE não recebe os teus ficheiros. O sistema pode precisar de internet para abrir um ficheiro do iCloud.'),
-    text('Em «Rever lista», podes guardar a lista neste navegador ou exportá-la em .txt. A gravação local é opcional. Desativa-a para retirar a lista do armazenamento sem perder a revisão atual. A aplicação não move nem apaga originais.'),
+    text('Em «Rever lista», podes guardar a lista neste navegador ou exportá-la em .txt. A gravação local é opcional. Desativa-a para retirar a lista do armazenamento sem perder a revisão atual.'),
+    title('Apagar uma foto'),
+    text('No iPhone, a eliminação é feita em Fotografias ou por um atalho que configures. No computador, usa “Abrir pasta com opção de apagar” num navegador compatível. A eliminação pode ser definitiva. Marcar para revisão nunca apaga ficheiros.'),
     text('Antes de remover uma cópia, verifica se consegues abrir o exemplar a manter. Inclui os vídeos e os ficheiros de edição na seleção para ajudar a identificar conjuntos. Não é possível detetar um acompanhante que o sistema não entregou.')
   ])
 }
@@ -147,7 +152,9 @@ $('updateButton').onclick = () => {
   ])
 }
 
+let deliveryTimer
 function notify(message) {
+  clearTimeout(deliveryTimer)
   $('notice').hidden = !message
   $('notice').textContent = message
 }
@@ -161,9 +168,21 @@ const selected = new Set()
 const typeLabels = { photo: 'Todas as fotos', video: 'Todos os vídeos', audio: 'Todo o áudio' }
 const supportsFolders = 'webkitdirectory' in $('folderInput')
 $('folders').hidden = !supportsFolders
+if (isPhone) {
+  $('photosOnly').hidden = $('gesture').hidden = false
+  $('photos').className = 'outline'
+  $('bulkLabel').textContent = 'Mais opções de seleção'
+  for (const id of ['photosOnly', 'photos']) $(id).setAttribute('aria-describedby', 'gesture')
+}
 
 $('bulkHelp').onclick = () => {
   const lines = []
+  if (isPhone) lines.push(
+    make('h3', '', 'Na Fototeca'),
+    make('p', '', 'Toca em “Escolher só fotos” ou “Fotos e vídeos” e escolhe Fototeca, se te for pedido. Experimenta deslizar sobre várias fotos. Se o gesto não funcionar, toca nas que queres incluir.'),
+    make('p', '', 'Confirma uma vez e espera pela contagem. O MA Media só recebe os elementos escolhidos. Não pode selecionar toda a fototeca por ti.'),
+    make('p', '', 'Uma Live Photo pode chegar sem o vídeo. Para proteger o conjunto, inclui a imagem, o vídeo e os ficheiros de edição na mesma pasta.')
+  )
   if (supportsFolders) lines.push(
     make('h3', '', 'Pasta inteira'),
     make('p', '', 'Escolhe uma pasta. A aplicação inclui as fotos das subpastas. Para analisar só fotografias, deixa apenas “Todas as fotos” assinalado.')
@@ -172,14 +191,13 @@ $('bulkHelp').onclick = () => {
     lines.push(
       make('h3', '', 'Um álbum do iPhone'),
       make('p', '', 'Na app Fotografias, abre o álbum e toca em Selecionar e depois em Selecionar tudo, se disponível. Em Partilhar, escolhe Guardar em Ficheiros e cria uma pasta em “No meu iPhone”. Esta opção cria cópias e ocupa espaço.'),
-      make('p', '', supportsFolders ? 'Volta ao MA Media, toca em Pasta inteira, entra nessa pasta e toca em Abrir. Escolhe só a pasta para evitar contar os originais e as cópias.' : 'Abre Ficheiros no MA Media e seleciona as cópias. O Safari a partir do iOS 18.4 permite escolher pastas.'),
-      make('p', '', 'O Safari só entrega os elementos que autorizas. A página não consegue selecionar toda a fototeca por ti.')
+      make('p', '', supportsFolders ? 'Volta ao MA Media, toca em Pasta inteira, entra nessa pasta e toca em Abrir. Escolhe só a pasta para evitar contar os originais e as cópias.' : 'Abre Ficheiros no MA Media e seleciona as cópias. O Safari a partir do iOS 18.4 permite escolher pastas.')
     )
   }
   lines.push(make('h3', '', 'Várias seleções'),
     make('p', '', 'Podes juntar fotos e vídeos em várias vezes. “Todas as fotos” inclui as fotografias de todos os grupos adicionados. Se um ficheiro parecer repetido, a aplicação pergunta antes de o contar.'))
-  const trigger = supportsFolders ? 'folders' : 'photos'
-  modal('Selecionar todas as fotos', lines, [button(supportsFolders ? 'Pasta inteira' : 'Fotos e vídeos', () => {
+  const trigger = isPhone ? 'photosOnly' : supportsFolders ? 'folders' : 'photos'
+  modal(isPhone ? 'Selecionar várias fotos' : 'Selecionar todas as fotos', lines, [button($(trigger).textContent, () => {
     dialog.close()
     $(trigger).click()
   }, 'primary')])
@@ -217,10 +235,9 @@ function select() {
     $('start').disabled = n < 2
     $('startLabel').textContent = n < 2 ? 'Analisar' : 'Analisar ' + (n === photos ? fmt.format(n) + ' fotos' : count(n))
     $('visual').disabled = available.length > 0 && photos < 2
-    $('selectionHint').textContent = !available.length ?
-      (supportsFolders ? 'A seleção de uma pasta inclui as subpastas. ' : '') +
-        (isPhone ? 'Podes juntar várias seleções.' : 'Também podes arrastar pastas e ficheiros para aqui.') :
-      fmt.format(n) + ' de ' + count(available.length) + (n < 2 ? '. Seleciona pelo menos dois.' : ' para analisar.')
+    $('selectionHint').textContent = available.length ?
+      fmt.format(n) + ' de ' + count(available.length) + (n < 2 ? '. Seleciona pelo menos dois.' : ' para analisar.') :
+      isPhone ? '' : (supportsFolders ? 'A seleção de uma pasta inclui as subpastas. ' : '') + 'Também podes arrastar pastas e ficheiros para aqui.'
   }
   results = null
   for (const name of ['list','actions','pages','batches','types']) $(name).replaceChildren()
@@ -257,6 +274,8 @@ function select() {
 }
 
 const photoLibrary = 'Fotos e vídeos'
+const justPhotos = 'Só fotos'
+const fromGallery = name => isPhone && (name === photoLibrary || name === justPhotos)
 // Two folders can share a name, such as one on the Mac and its copy on a disk.
 function unique(name) {
   const used = new Set([...batches.values()].map(batch => batch[0].batch))
@@ -286,10 +305,15 @@ function askRepeated({ folder, from, places, items: again }) {
 async function add(files, name, since) {
   const key = ++serial
   const folder = files[0].path.includes('/') ? files[0].path.normalize().split('/')[0] : ''
-  let picked = readPick(files, { key, batch: unique(folder || name + ' ' + key), photos: isPhone && name === photoLibrary, since })
+  const gallery = fromGallery(name)
+  let picked = readPick(files, { key, batch: unique(folder || name + ' ' + key), photos: gallery, since })
+  // The picker can ignore accept. Identify companions before filtering so
+  // even a MOV left out of this scan can protect its Live Photo.
+  if (name === justPhotos) picked = picked.filter(item => item.kind === 'photo' && !/^(video|audio)\//i.test(item.file.type))
+  if (!picked.length && gallery) return { empty: true }
   // Hidden system files, such as .DS_Store, are not worth a message.
   const quiet = files.filter(({ path }) => inLibrary(path) || /(^|\/)\./.test(path)).length
-  const result = { library: files.some(({ path }) => inLibrary(path)), skipped: files.length - picked.length - quiet }
+  const result = { library: files.some(({ path }) => inLibrary(path)), skipped: files.length - picked.length - quiet, only: name === justPhotos }
   const gone = new Map()
   for (const question of repeated([...batches.values()].flat(), picked)) {
     for (const item of gone.keys()) question.items.delete(item)
@@ -313,7 +337,7 @@ async function add(files, name, since) {
     for (const { id } of picked) selected.add(id)
     select()
   }
-  return { ...result, again: gone.size }
+  return { ...result, again: gone.size, video: gallery && picked.some(item => item.kind === 'video') }
 }
 function tell(results, more = '') {
   const sum = name => results.reduce((n, result) => n + (result[name] || 0), 0)
@@ -322,28 +346,74 @@ function tell(results, more = '') {
     results.some(x => x.cancelled) && (results.length > 1 ? 'Uma das pastas não foi acrescentada.' : 'Nada foi acrescentado à seleção.'),
     again && count(again) + (again === 1 ? ' já estava na seleção e não foi contado outra vez.' : ' já estavam na seleção e não foram contados outra vez.'),
     results.some(x => x.library) && 'A fototeca da app Fotografias ficou de fora: exporta primeiro as fotos para uma pasta.',
-    skipped && count(skipped) + ' fora da seleção. Só são aceites fotos, vídeos e áudio com conteúdo.',
+    skipped && count(skipped) + ' fora da seleção. ' + (results.some(x => x.only) ?
+      'Nesta opção só entram fotos com conteúdo.' : 'Só são aceites fotos, vídeos e áudio com conteúdo.'),
+    results.some(x => x.video) && 'O iPhone pode converter vídeos. Comparamos as versões recebidas. Para comparar os originais, escolhe-os em Ficheiros.',
     failed && 'Não foi possível abrir ' + fmt.format(failed) + (failed === 1 ? ' item.' : ' itens.'), more
   ].filter(Boolean).join(' '))
 }
-let opened
+const emptyGallery = 'Não recebemos ficheiros da Fototeca. Se confirmaste a seleção, tenta escolher menos de cada vez.'
 for (const [trigger, id, name] of [
-  ['photos', 'mediaInput', photoLibrary], ['files', 'fileInput', 'Ficheiros'], ['folders', 'folderInput', 'Ficheiros']
+  ['photosOnly', 'photosOnlyInput', justPhotos], ['photos', 'mediaInput', photoLibrary],
+  ['files', 'fileInput', 'Ficheiros'], ['folders', 'folderInput', 'Ficheiros']
 ]) {
   const input = $(id)
-  $(trigger).onclick = () => { opened = Date.now(); input.click() }
+  const gallery = fromGallery(name)
+  let opened
+  $(trigger).onclick = () => {
+    opened = Date.now()
+    clearTimeout(deliveryTimer)
+    // iOS exposes no progress events while the system picker prepares files.
+    // Keep the advice conditional, since the user may still be choosing.
+    if (gallery) deliveryTimer = setTimeout(() => {
+      if (!$('selection').hidden) notify('O iPhone pode demorar a preparar a seleção. Se já confirmaste, espera pela contagem antes de voltares a escolher.')
+    }, 2500)
+    input.click()
+  }
+  if (gallery) input.addEventListener('cancel', () => notify(emptyGallery))
   input.onchange = async () => {
+    clearTimeout(deliveryTimer)
     const files = Array.from(input.files, file => ({ file, path: file.webkitRelativePath || file.name }))
     input.value = ''
-    if (!files.length || controller) return
+    if (controller) return
+    if (!files.length) {
+      if (gallery) notify(emptyGallery)
+      return
+    }
+    notify('')
     const loose = trigger === 'folders' && !files.some(({ path }) => path.includes('/'))
-    tell([await add(files, name, opened)], loose ? 'O sistema entregou ficheiros soltos em vez de uma pasta.' : '')
+    const result = await add(files, name, opened)
+    if (result.empty) return notify(name === justPhotos ? 'Não recebemos fotos que seja possível analisar. Experimenta escolher outras fotos.' :
+      'Não recebemos fotos ou vídeos que seja possível analisar. Verifica se estão disponíveis neste dispositivo.')
+    tell([result], loose ? 'O sistema entregou ficheiros soltos em vez de uma pasta.' : '')
   }
 }
 
 // Files and folders dropped on the window. Without this, the browser would open
 // the file in place of the application.
 const target = $('selection')
+$('manage').hidden = isPhone || typeof window.showDirectoryPicker !== 'function'
+$('manage').onclick = async () => {
+  if (controller) return
+  let result
+  try {
+    const root = await window.showDirectoryPicker({ mode: 'read' })
+    controller = new AbortController()
+    $('phase').textContent = 'A abrir “' + root.name + '”'
+    $('meter').removeAttribute('value')
+    $('progressText').textContent = ''
+    screen('progress')
+    result = await readDirectory(root, controller.signal, n => { $('progressText').textContent = count(n) })
+  } catch (err) {
+    if (controller) screen('selection')
+    if (err.name !== 'AbortError') notify('Não foi possível abrir a pasta. Tenta outra pasta ou usa “Pasta inteira” só para leitura.')
+    return
+  } finally { controller = null }
+  screen('selection')
+  const { files, closed, failed } = result
+  const added = files.length ? await add(files, 'Pasta') : {}
+  tell([{ ...added, library: closed.some(inLibrary), failed }], !files.length && !closed.length && !failed ? 'A pasta está vazia.' : '')
+}
 let dragged, dragTimer
 const hasFiles = event => event.dataTransfer?.types.includes('Files')
 function dragging(on) {
@@ -702,8 +772,109 @@ function exactControl(group, item, line) {
     }
     label.append(input, plan.linked.has(item.id) ? 'Rever par' : 'Rever')
     controls.append(label)
+    if (item.kind === 'photo') controls.append(removeButton(item, keeperOf(group), group))
   }
   line.append(controls)
+}
+
+function removeButton(item, kept, group) {
+  const phone = isPhone && item.photos
+  const direct = Boolean(item.access && kept.access)
+  const label = phone ? 'Apagar no iPhone…' : direct ? 'Apagar…' : 'Como apagar'
+  const control = button(label, () => {
+    const cancel = button('Cancelar', () => dialog.close())
+    const message = text => make('p', '', text)
+    if (item.pair || item.uncertain || treated.has(item.id) || treated.has(kept.id) || marked.has(kept.id)) {
+      modal('Rever o conjunto', [message('Há ficheiros associados ou uma escolha anterior por confirmar. Confere os originais antes de apagar.')], [cancel])
+      return
+    }
+    if (!group && results.exact.some(g => g.includes(item))) {
+      modal('Esta foto também tem cópias idênticas', [message('Escolhe primeiro o exemplar a manter no grupo de idênticos.')],
+        [cancel, button('Ver idênticos', () => { dialog.close(); openTab('exact') }, 'primary')])
+      return
+    }
+    const pair = make('div', 'decision')
+    for (const x of [item, kept]) {
+      const card = make('div')
+      card.append(make('strong', '', x === item ? 'A apagar' : 'A manter'), thumbnail(x, 420),
+        make('b', '', x.name), make('small', '', placeOf(x)), make('small', '', size(x.file.size) + ' · ' + date(x)))
+      pair.append(card)
+    }
+    const content = [pair]
+    if (!group) content.unshift(message('São fotos diferentes. Podes perder uma imagem única. Confere ambas antes de decidir.'))
+    if (phone) {
+      content.push(message('O Safari não pode apagar da Fototeca. Confirma a foto na app Fotografias ou usa o atalho abaixo. Se o nome ou a imagem não coincidirem, cancela.'))
+      const setup = make('details'), steps = make('ol')
+      for (const step of [
+        'Na app Atalhos, cria um atalho chamado “MA Media Rever”.',
+        'Adiciona “Encontrar fotografias”. Filtra pelo nome que contém a variável “Entrada do atalho”.',
+        'Adiciona “Selecionar da lista” com seleção múltipla desligada e depois “Vista rápida”.',
+        'Adiciona “Mostrar aviso” com a opção de cancelar. Por fim, em “Apagar fotografias”, usa apenas o elemento selecionado na lista.'
+      ]) steps.append(make('li', '', step))
+      setup.append(make('summary', '', 'Configurar o atalho uma vez'), steps)
+      content.push(setup, message('O atalho recebe só o nome sem extensão. Escolhe uma única foto e confirma no iPhone. O resultado não é comunicado a esta página.'))
+      const stem = item.name.replace(/\.[^.]+$/, '')
+      const actions = [cancel]
+      if (stem.trim()) actions.push(button('Executar atalho', () => {
+        location.href = 'shortcuts://run-shortcut?name=MA%20Media%20Rever&input=text&text=' + encodeURIComponent(stem)
+      }, 'primary'))
+      modal('Apagar no iPhone', content, actions)
+      return
+    }
+    if (!direct) {
+      content.push(message(isPhone ? 'Abre a pasta na app Ficheiros e confirma o ficheiro antes de o apagar.' :
+        'Esta seleção é só de leitura. Para apagar aqui, abre as duas fotos com “Abrir pasta com opção de apagar” no Chrome ou Edge para computador. Também podes usar o Finder ou o Explorador de Ficheiros.'))
+      modal('Como apagar', content, [cancel, button('Voltar à seleção', () => { dialog.close(); screen('selection') })])
+      return
+    }
+    content.push(message('A eliminação pode ser definitiva, sem passar pelo Lixo. Se a pasta estiver sincronizada, a alteração pode chegar aos outros dispositivos.'))
+    const confirm = button('Apagar este ficheiro', () => deleteFile(item, kept, group), 'danger')
+    modal('Apagar um ficheiro?', content, [cancel, confirm])
+    cancel.focus()
+  }, 'danger')
+  control.setAttribute('aria-label', label + ' ' + labelOf(item))
+  return control
+}
+
+async function deleteFile(item, kept, group) {
+  if (controller || !dialog.open || !items.includes(item) || !items.includes(kept)) return
+  if (group && (keeperOf(group) !== kept || !plan.safe.has(item.id))) return
+  const digest = group && results.prints.get(group)
+  controller = new AbortController()
+  const signal = controller.signal
+  dialog.close()
+  screen('progress')
+  $('phase').textContent = 'A confirmar os dois ficheiros'
+  $('meter').removeAttribute('value')
+  $('progressText').textContent = ''
+  try {
+    await removeOne(item, kept, signal, digest)
+  } catch (error) {
+    screen('results')
+    const why = { permission: 'Sem permissão para apagar.', same: 'As duas seleções apontam para o mesmo ficheiro.',
+      protected: 'Foi encontrado um ficheiro associado.', AbortError: 'Operação cancelada.' }
+    modal('Não foi possível apagar', [make('p', '', why[error.name] || why[error.message] || 'Não foi possível confirmar os ficheiros. Volta a analisar a pasta.')])
+    return
+  } finally { controller = null }
+  selected.delete(item.id)
+  marked.delete(item.id)
+  for (const [key, batch] of batches) if (batch.includes(item)) {
+    if (batch.length === 1) batches.delete(key)
+    else batches.set(key, batch.filter(x => x !== item))
+  }
+  if (digest) {
+    list = list.flatMap(g => {
+      if (g.id !== digest) return [g]
+      if (g.session !== session || g.keep.id !== kept.id) return []
+      const copies = g.copies.filter(copy => copy.id !== item.id)
+      return copies.length ? [{ ...g, copies }] : []
+    })
+    keep.set(kept.id, kept.id)
+    persist()
+  }
+  select()
+  if (items.length >= 2) await $('start').onclick()
+  modal('Ficheiro apagado', [make('p', 'info', labelOf(item))], [button('Continuar', () => dialog.close(), 'primary')])
 }
 
 function draw() {
@@ -761,6 +932,7 @@ function draw() {
         const item = group[index]
         const line = row(item, group, index === 0 && group[1].date > 0 && item.date > group[1].date)
         if (exact) exactControl(group, item, line)
+        else line.append(removeButton(item, group.find(x => x !== item)))
         box.append(line)
       }
       if (index < group.length) box.append(more)
@@ -845,7 +1017,7 @@ $('reviewButton').onclick = () => {
     if (index < list.length) box.append(more)
   }
   addGroups()
-  modal('', [make('p', '', 'Confirma que a cópia a manter ainda existe e abre corretamente. Assinala aqui o que já verificaste. O MA Media não apaga ficheiros.'), box], [
+  modal('', [make('p', '', 'Assinala aqui o que já verificaste. A lista não apaga ficheiros. Para apagar, usa o botão junto à foto nos resultados.'), box], [
     button('Apagar lista', forgetList),
     ...navigator.canShare?.({ files: [listFile()] }) ? [button('Partilhar', shareList)] : [],
     button('Guardar lista (.txt)', saveFile, 'primary')
