@@ -1,4 +1,4 @@
-import { compare, decodePhoto, repeatedBytes, fingerprint } from './scan.js'
+import { compare, decodePhoto, repeatedBytes } from './scan.js'
 import { checkEdits, chooseKeepers, inLibrary, linkConfirmed, partners, placeOf, readFolder, readPick, repeated, safeCopies } from './picks.js'
 import { load, merge, pending, storageKey, store, toText } from './list.js'
 import { readDirectory, removeOne } from './manage.js'
@@ -25,6 +25,7 @@ const icons = {
   phone: 'M7 2h10a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2Zm4 16h2',
   shield: 'M12 2l8 3v6q0 7-8 11Q4 18 4 11V5ZM8 12l3 3 5-6',
   arrow: 'M4 12h16m-6-6 6 6-6 6',
+  download: 'M12 3v13m-5-5 5 5 5-5M4 16v5h16v-5',
   plus: 'M5 12h14M12 5v14',
   x: 'M6 6l12 12M18 6 6 18'
 }
@@ -39,25 +40,64 @@ for (const el of document.querySelectorAll('[data-icon]')) {
 }
 
 const isPhone = /iPhone|iPod|iPad/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
-const macReader = !isPhone && /Macintosh|MacIntel/.test(navigator.userAgent + navigator.platform) &&
-  typeof window.showDirectoryPicker !== 'function'
-const similarMarks = new Map()
-$('macNote').hidden = !macReader
-// The only app link is fixed, before selection. No paths, marks or actions
-// that change a file may be carried in the URL.
-function macStart(show) {
-  if (!macReader) return
-  $('macStart').hidden = !show
-  $('selection').hidden = show
-  $('macFallback').hidden = true
-  refreshList()
+const isMac = !isPhone && /Macintosh|MacIntel/.test(navigator.userAgent + navigator.platform)
+async function offline() {
+  const status = $('offline')
+  status.textContent = isMac ? 'Aplicação local' : 'Só nesta sessão'
+  if (!('serviceWorker' in navigator)) return
+  // The screen still runs the previous files when a newer worker takes over.
+  const running = navigator.serviceWorker.controller
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (running) $('update').hidden = false })
+  try {
+    const registration = await navigator.serviceWorker.register('/ma-media-sw.js', { scope: '/ma-media' })
+    // Another app can have a registration at the origin root. Ask only ours.
+    const worker = registration.installing || registration.waiting || registration.active
+    if (!worker) return
+    if (worker.state !== 'activated') {
+      await new Promise((resolve, reject) => {
+        worker.onstatechange = () => {
+          if (worker.state === 'activated') resolve()
+          if (worker.state === 'redundant') reject()
+        }
+        worker.onstatechange()
+      })
+    }
+    const channel = new MessageChannel()
+    channel.port1.onmessage = event => {
+      if (event.data === true) {
+        status.textContent = isMac ? 'Aplicação local' : 'Pronto offline'
+        status.classList.add('ready')
+      }
+      channel.port1.close()
+    }
+    worker.postMessage('ready', [channel.port2])
+  } catch { /* Cache access can be disabled in a private tab. */ }
 }
-$('macBack').onclick = () => macStart(true)
-$('openMac').onclick = () => { $('macFallback').hidden = false }
-$('readOnly').onclick = () => {
-  macStart(false)
-  $(supportsFolders ? 'folders' : 'photos').focus()
-}
+offline()
+
+// The Mac page is solely an installer and launcher, regardless of browser.
+// No selection handlers or local review state are initialized on a Mac.
+if (isMac) {
+  $('macStart').hidden = false
+  $('selection').hidden = true
+  $('install').hidden = true
+  $('openMac').onclick = () => { $('macFallback').hidden = false }
+  $('updateButton').onclick = () => location.reload()
+  $('help').onclick = () => {
+    $('dialogTitle').textContent = 'Utilizar o MA Media no Mac'
+    $('detail').replaceChildren(
+      make('p', '', 'Descarrega e descomprime a aplicação. Arrasta o MA Media para Aplicações e abre-o. A análise é local e nenhum ficheiro é enviado ao MA-CODE.'),
+      make('p', '', 'Escolhe Pastas do Mac, marca os duplicados e confirma o envio para o Lixo. Usa uma pasta de teste primeiro.'),
+      make('p', '', 'Versão de teste para Apple Silicon e macOS 15 ou posterior, não notarizada pela Apple.'))
+    $('choices').replaceChildren()
+    $('dialog').showModal()
+  }
+  $('close').onclick = () => $('dialog').close()
+  // A dropped file is never opened or analyzed on the download page.
+  for (const type of ['dragover', 'drop']) document.addEventListener(type, event => {
+    if (event.dataTransfer?.types.includes('Files')) event.preventDefault()
+  })
+} else {
 const fmt = new Intl.NumberFormat('pt-PT', { maximumFractionDigits: 1 })
 const dates = new Intl.DateTimeFormat('pt-PT', { dateStyle: 'short', timeStyle: 'short' })
 function size(n) {
@@ -112,7 +152,7 @@ function help() {
     text('Depois de confirmares, espera pela contagem. O iPhone pode demorar a preparar os ficheiros e converter vídeos. Se precisares de comparar os originais, escolhe-os em Ficheiros.')
   ], mac = [
     title('No Mac'),
-    text('Arrasta pastas ou ficheiros para a janela. Para a abrir como aplicação, no Safari escolhe Ficheiro e depois Adicionar à Dock (macOS Sonoma ou posterior). No Chrome ou no Edge, usa o botão de instalar na barra de endereço.'),
+    text('Abre esta página no Mac para descarregar e instalar a aplicação MA Media. Não é necessário utilizar um navegador para analisar pastas no Mac.'),
     text('A fototeca da app Fotografias não pode ser aberta por uma página. Exporta primeiro as fotos para uma pasta.')
   ]
   modal('Usar o MA Media', [
@@ -124,7 +164,6 @@ function help() {
     text('A aplicação fica disponível offline. A seleção e as pré-visualizações ficam apenas nesta sessão. A análise é local e o MA-CODE não recebe os teus ficheiros. O sistema pode precisar de internet para abrir um ficheiro do iCloud.'),
     text('Em «Rever lista», podes guardar a lista neste navegador ou exportá-la em .txt. A gravação local é opcional. Desativa-a para retirar a lista do armazenamento sem perder a revisão atual.'),
     title('Apagar uma foto'),
-    ...(macReader ? [text('Para apagar em lote, abre a aplicação MA Media no Mac e escolhe «Pastas do Mac». Marca as cópias, confere o que fica e confirma no aviso do Mac. O Safari só permite analisar.')] : []),
     text('No iPhone, usa Fotografias → Utilitários → Duplicados para combinar os duplicados detetados pelo próprio iPhone. No computador, usa “Abrir pasta com opção de apagar” num navegador compatível. A eliminação pode ser definitiva. Marcar para revisão nunca apaga ficheiros.'),
     text('Antes de remover uma cópia, verifica se consegues abrir o exemplar a manter. Inclui os vídeos e os ficheiros de edição na seleção para ajudar a identificar conjuntos. Não é possível detetar um acompanhante que o sistema não entregou.')
   ])
@@ -132,39 +171,6 @@ function help() {
 $('help').onclick = $('install').onclick = help
 if (isPhone && !navigator.standalone) $('install').lastChild.textContent = 'Adicionar ao ecrã principal'
 
-async function offline() {
-  const status = $('offline')
-  status.textContent = 'Só nesta sessão'
-  if (!('serviceWorker' in navigator)) return
-  // The screen still runs the previous files when a newer worker takes over.
-  const running = navigator.serviceWorker.controller
-  navigator.serviceWorker.addEventListener('controllerchange', () => { if (running) $('update').hidden = false })
-  try {
-    const registration = await navigator.serviceWorker.register('/ma-media-sw.js', { scope: '/ma-media' })
-    // Another app can have a registration at the origin root. Ask only ours.
-    const worker = registration.installing || registration.waiting || registration.active
-    if (!worker) return
-    if (worker.state !== 'activated') {
-      await new Promise((resolve, reject) => {
-        worker.onstatechange = () => {
-          if (worker.state === 'activated') resolve()
-          if (worker.state === 'redundant') reject()
-        }
-        worker.onstatechange()
-      })
-    }
-    const channel = new MessageChannel()
-    channel.port1.onmessage = event => {
-      if (event.data === true) {
-        status.textContent = 'Pronto offline'
-        status.classList.add('ready')
-      }
-      channel.port1.close()
-    }
-    worker.postMessage('ready', [channel.port2])
-  } catch { /* Cache access can be disabled in a private tab. */ }
-}
-offline()
 $('updateButton').onclick = () => {
   if (!batches.size && !list.length) { location.reload(); return }
   const status = !list.length ? '' : remember && !saveError ? ' A lista está guardada.' : ' Vais perder a lista que ainda não guardaste.'
@@ -268,7 +274,6 @@ function select() {
     if (several) $('pickScope').textContent = n === last.length && last.every(x => selected.has(x.id)) ?
       'Incluir todos os grupos (' + available.length + ')' : 'Usar só o último grupo (' + last.length + ')'
     const photos = items.reduce((n,x) => n + Number(x.kind === 'photo'), 0)
-    $('macBack').hidden = !macReader || available.length > 0
     $('choiceTitle').textContent = available.length ? 'A tua seleção' : 'Escolhe o que queres analisar'
     $('clear').hidden = $('start').hidden = $('types').hidden = !available.length
     $('start').disabled = n < 2
@@ -279,7 +284,6 @@ function select() {
       isPhone ? '' : (supportsFolders ? 'A seleção de uma pasta inclui as subpastas. ' : '') + 'Também podes arrastar pastas e ficheiros para aqui.'
   }
   results = null
-  similarMarks.clear()
   for (const name of ['list','actions','pages','batches','types']) $(name).replaceChildren()
   $('search').value = ''
   $('kind').value = 'all'
@@ -510,7 +514,6 @@ document.addEventListener('drop', async event => {
     picks.length && picks.every(x => !x.files.length && !x.failed && !x.closed.length) ? 'A pasta não tem ficheiros.' : '')
 })
 select()
-macStart(true)
 $('clear').onclick = $('reset').onclick = () => {
   const left = pending(list)
   modal('Limpar sessão?', [
@@ -535,7 +538,6 @@ function resetSession(forget) {
   session = newSession()
   if (forget) clearReview()
   select()
-  macStart(true)
   dialog.close()
 }
 $('back').onclick = () => screen('selection')
@@ -569,7 +571,6 @@ $('start').onclick = async () => {
   try {
     const data = await compare(items, { signal: controller.signal, visual: !$('visual').disabled && $('visual').checked, report })
     await checkEdits(data.exact, controller.signal)
-    similarMarks.clear()
     results = data
     carryMarks()
     showResults()
@@ -654,20 +655,15 @@ $('remember').onchange = () => {
   }
 }
 function refreshList() {
-  const reviewing = macReader && results && !$('results').hidden
-  const left = pending(list) + (reviewing ? similarMarks.size : 0)
-  const transfer = reviewing && macChoices().length
-  $('macExport').hidden = !transfer
-  if (!transfer) $('macExport').open = false
+  const left = pending(list)
   const ready = deletable().length
   $('deleteMarked').hidden = !ready
   $('deleteMarked').textContent = 'Apagar ' + copies(ready) + '…'
   $('reviewButton').hidden = !left && !list.length && !saveError
-  $('review').hidden = (!left && !list.length && !saveError) || !$('progress').hidden || (macReader && !$('macStart').hidden)
+  $('review').hidden = (!left && !list.length && !saveError) || !$('progress').hidden
   $('marked').textContent = left ? count(left) + ' para rever' : list.length ? 'Lista toda tratada' : 'Lista vazia'
   $('listNote').className = saveError ? 'warn' : ''
-  $('listNote').textContent = saveError || (reviewing ? 'Safari · Só leitura' :
-    remember ? 'Guardada neste dispositivo' : 'Só nesta sessão')
+  $('listNote').textContent = saveError || (remember ? 'Guardada neste dispositivo' : 'Só nesta sessão')
   $('remember').checked = remember
   $('saveError').textContent = saveError
   $('saveError').hidden = !saveError
@@ -695,7 +691,7 @@ function showResults() {
     block.append(make('strong', '', number), make('small', '', text))
     $('totals').append(block)
   }
-  const warnings = macReader ? ['Só análise no Safari. As marcações servem para revisão.'] : []
+  const warnings = []
   if (unreadable.size) warnings.push('Falha de leitura em ' + count(unreadable.size) + '.')
   if (noPreview.size) warnings.push('Sem comparação visual em ' + count(noPreview.size) + '.')
   $('issues').textContent = warnings.join(' ')
@@ -826,96 +822,12 @@ function exactControl(group, item, line) {
     }
     label.append(input, plan.linked.has(item.id) ? 'Rever par' : 'Rever')
     controls.append(label)
-    if (item.kind === 'photo' && !macReader) controls.append(removeButton(item, keeperOf(group), group))
+    if (item.kind === 'photo') controls.append(removeButton(item, keeperOf(group), group))
   }
   line.append(controls)
 }
 
-// Only choices made on files still open in this scan are eligible. The saved
-// text review is never a source of filesystem authority or deletion choices.
-function macChoices() {
-  const pairs = []
-  for (const group of results.exact) {
-    const a = keeperOf(group)
-    if (treated.has(a.id)) continue
-    for (const b of group) if (b !== a && marked.has(b.id) && plan.safe.has(b.id) &&
-      !treated.has(b.id) && !b.pair && !b.uncertain) {
-      pairs.push({a,b,kind:'exact',hash:results.prints.get(group)})
-    }
-  }
-  const targets = new Set(pairs.map(p => p.b))
-  for (const [b,a] of similarMarks) {
-    if (!targets.has(a) && !treated.has(a.id) && !treated.has(b.id)) pairs.push({a,b,kind:'similar'})
-  }
-  return pairs
-}
-function macChoiceButton(item, kept) {
-  const active = similarMarks.get(item) === kept
-  const control = button(active ? 'Desmarcar' : 'Marcar para rever', () => {
-    if (active) similarMarks.delete(item)
-    else {
-      if (item.pair || item.uncertain || treated.has(item.id) || treated.has(kept.id) ||
-          marked.has(kept.id) || results.exact.some(g => g.includes(item)) ||
-          similarMarks.has(kept) || [...similarMarks.values()].includes(item)) {
-        modal('Mantém esta foto', [make('p', '', 'Verifica as cópias idênticas, os ficheiros associados e as escolhas anteriores. Esta foto não pode ser marcada neste par.')])
-        return
-      }
-      similarMarks.set(item, kept)
-    }
-    if (dialog.open) dialog.close()
-    draw()
-    refreshList()
-  }, 'danger')
-  control.setAttribute('aria-pressed', String(active))
-  control.setAttribute('aria-label', control.textContent + ' · ' + labelOf(item))
-  return control
-}
-$('exportMac').onclick = () => {
-  const choices = macChoices()
-  if (!choices.length || controller) return
-  const similar = choices.filter(p => p.kind === 'similar').length
-  const savePlan = button('Guardar .mamedia', async () => {
-    if (controller) return
-    const task = new AbortController()
-    controller = task
-    savePlan.disabled = true
-    const cache = new Map()
-    async function describeFile(x, digest) {
-      if (!cache.has(x)) cache.set(x, {
-        path:x.path, size:x.file.size, hash:digest || await fingerprint(x.file,task.signal)
-      })
-      return cache.get(x)
-    }
-    const cancel = () => task.abort()
-    dialog.addEventListener('close', cancel, {once:true})
-    try {
-      const pairs = []
-      for (const {a,b,kind,hash} of choices) {
-        task.signal.throwIfAborted()
-        savePlan.textContent = 'A preparar ' + (pairs.length+1) + ' de ' + choices.length
-        pairs.push({kind,a:await describeFile(a,hash),b:await describeFile(b,hash)})
-      }
-      task.signal.throwIfAborted()
-      if (!dialog.open) return
-      const file = new File([JSON.stringify({format:'ma-media-1',pairs})], 'MA-Media.mamedia', {type:'application/octet-stream'})
-      download(file)
-      dialog.close()
-    } catch {
-      if (dialog.open) modal('Seleção por guardar', [make('p', '', 'Não foi possível confirmar todos os ficheiros. As marcações continuam aqui.')])
-    } finally {
-      dialog.removeEventListener('close',cancel)
-      controller = null
-    }
-  }, 'primary')
-  modal('Exportar uma cópia da seleção?', [
-    make('p', '', count(choices.length) + ' para rever na aplicação MA Media para Mac. ' +
-      (similar ? 'Inclui ' + count(similar) + ' de pares semelhantes, escolhidos por ti.' : 'Só inclui cópias idênticas.')),
-    make('p', '', 'O ficheiro .mamedia inclui caminhos relativos, tamanhos e assinaturas. Mantém-no privado. As fotografias ficam onde estão.')
-  ], [button('Cancelar', () => dialog.close()),savePlan])
-}
-
 function removeButton(item, kept, group) {
-  if (macReader && !group) return macChoiceButton(item, kept)
   const phone = isPhone && item.photos
   const direct = Boolean(item.access && kept.access)
   const label = direct ? 'Apagar…' : 'Como apagar'
@@ -973,7 +885,7 @@ const reason = error => reasons[error.name] || reasons[error.message] || 'Não f
 
 // Marked copies in folders opened with permission, each with the file that stays.
 function deletable() {
-  if (!results || !plan || $('results').hidden || isPhone || macReader) return []
+  if (!results || !plan || $('results').hidden || isPhone) return []
   const jobs = []
   for (const group of results.exact) {
     const kept = keeperOf(group)
@@ -1105,15 +1017,10 @@ function draw() {
     $('actions').append(make('p', 'hint', left && [...safe].every(id => marked.has(id)) ?
       count(left) + (left === 1 ? ' ficou por marcar porque faz' : ' ficaram por marcar porque fazem') +
         ' parte de um conjunto (Live Photo, RAW ou edição). Confere os ficheiros associados.' :
-      macReader ? 'Escolhe o exemplar a manter e marca as cópias para consulta.' :
       'Escolhe uma cópia para manter em cada grupo. Marca as restantes para rever.'),
-      button(macReader ? 'Marcar todas para rever' : 'Marcar todas as cópias', () => {
+      button('Marcar todas as cópias', () => {
         // The file to keep may have changed since this was drawn.
-        if (macReader) {
-          for (const group of results.exact) for (const item of group) {
-            if (plan.safe.has(item.id) && !item.pair && !item.uncertain && !treated.has(item.id)) marked.add(item.id)
-          }
-        } else for (const id of plan.safe) marked.add(id)
+        for (const id of plan.safe) marked.add(id)
         save()
         draw()
       }))
@@ -1209,7 +1116,7 @@ function taskRow(copy, current) {
   return line
 }
 const title = () => {
-  const left = pending(list) + (macReader && results && !$('results').hidden ? similarMarks.size : 0)
+  const left = pending(list)
   $('dialogTitle').textContent = left ? 'Rever ' + count(left) : 'Lista toda tratada'
 }
 $('reviewButton').onclick = () => {
@@ -1227,19 +1134,13 @@ $('reviewButton').onclick = () => {
     if (index < list.length) box.append(more)
   }
   addGroups()
-  if (macReader && results && !$('results').hidden) {
-    for (const [b, a] of similarMarks) {
-      const line = make('div', 'group')
-      line.append(make('p', 'info', 'Semelhantes · Manter ' + labelOf(a)), make('strong', 'info', 'Rever · ' + labelOf(b)),
-        button('Desmarcar', () => { similarMarks.delete(b); dialog.close(); draw(); refreshList() }, 'quiet'))
-      box.append(line)
-    }
-  }
-  modal('', [make('p', '', macReader ? 'Só leitura. As fotos semelhantes ficam nesta sessão. A lista guardada inclui apenas cópias idênticas.' : 'Assinala aqui o que já verificaste. A lista não apaga ficheiros. Para apagar, usa o botão junto à foto nos resultados.'), box], [
+  modal('', [make('p', '', 'Assinala aqui o que já verificaste. A lista não apaga ficheiros. Para apagar, usa o botão junto à foto nos resultados.'), box], [
     ...list.length ? [button('Apagar lista', forgetList),
       ...navigator.canShare?.({ files: [listFile()] }) ? [button('Partilhar', shareList)] : [],
       button('Guardar lista (.txt)', saveFile, 'primary')] : []
   ])
   $('rememberBox').hidden = !list.length
   title()
+}
+
 }
