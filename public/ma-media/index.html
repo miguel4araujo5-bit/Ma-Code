@@ -25,6 +25,10 @@
     </div>
   </header>
   <main>
+    <div class="heading" id="update" role="status" hidden>
+      <span>Há uma versão nova do MA Media.</span>
+      <button class="quiet" id="updateButton">Atualizar</button>
+    </div>
     <section id="welcome">
       <div class="hero">
         <div class="copy">
@@ -87,12 +91,12 @@
       </div>
       <div id="list"></div>
       <div class="pages" id="pages"></div>
-      <div id="review" hidden>
-        <span id="marked" role="status"></span>
-        <button class="primary" id="reviewButton">Rever lista<span data-icon="arrow"></span></button>
-      </div>
       <button class="quiet" id="reset">Limpar sessão</button>
     </section>
+    <div id="review" hidden>
+      <span><span id="marked" role="status"></span><small id="listNote"></small></span>
+      <button class="primary" id="reviewButton">Rever lista<span data-icon="arrow"></span></button>
+    </div>
     <footer>
       <p><span data-icon="shield"></span>Os originais ficam intactos. A análise é local.</p>
       <button class="quiet" id="install"><span data-icon="phone"></span>Usar sem internet</button>
@@ -101,6 +105,13 @@
   </main>
   <dialog id="dialog" aria-labelledby="dialogTitle">
     <div class="heading"><h2 id="dialogTitle"></h2><button class="outline icon" id="close" aria-label="Fechar"><span data-icon="x"></span></button></div>
+    <div id="rememberBox" hidden>
+      <label class="option" for="remember">
+        <input type="checkbox" id="remember">
+        <span>Guardar a lista neste dispositivo<small>Inclui nomes, locais, tamanhos, datas, assinaturas dos ficheiros e marcações. Quem usar este navegador poderá ver a lista.</small></span>
+      </label>
+      <p class="warn" id="saveError" role="status" hidden></p>
+    </div>
     <div id="detail"></div>
     <div id="choices"></div>
   </dialog>

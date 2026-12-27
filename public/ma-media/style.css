@@ -65,6 +65,7 @@ h3{font-size:18px;line-height:1.35;letter-spacing:-.02em}
 .hint{margin-top:14px}
 small{display:block;font-size:14px}
 #notice,#issues{background:#f59e0b12;color:#fcd69a;padding:13px 16px;border-radius:14px}
+#update{background:var(--soft);padding:4px 16px;border-radius:14px;margin-bottom:14px;font-size:15px;font-weight:550}
 .settings{margin-top:15px;padding-top:20px;border-top:1px solid var(--line)}
 .option{font-weight:600;min-height:48px;line-height:1.35;gap:14px}
 .option small{font-weight:400;margin-top:4px}
@@ -112,13 +113,35 @@ dialog{color:inherit;padding:0 24px 20px;width:min(550px,94vw);max-height:88vh;m
 dialog::backdrop{background:#01030bd9}
 dialog .heading{background:var(--panel);position:sticky;top:0;padding:16px 0 12px;z-index:1}
 #detail{overflow-wrap:anywhere}
+#rememberBox{margin:0 0 14px;padding:12px 14px;border:1px solid var(--line);border-radius:14px;background:#0c1825}
+#rememberBox label{align-items:flex-start;font-size:15px}
+#rememberBox small{font-size:13px}
+#saveError{margin-top:8px;color:#fcd69a}
+.controls .protected{font-size:13px;max-width:130px;padding:6px;color:#fcd69a}
 #detail p{margin:7px 0 16px;color:#cbd5e1}
 #choices{justify-content:flex-end;flex-wrap:wrap;margin-top:12px}
-pre{font:inherit;font-size:15px;padding:16px;border-radius:14px;background:#101e33;white-space:pre-wrap;user-select:text}
+.group{padding:14px 16px 6px;border-radius:14px;background:#101e33;margin-bottom:12px;user-select:text;-webkit-user-select:text}
+#detail .group>p{margin:0 0 4px;font-size:14px;color:var(--sub)}
+#detail .task{align-items:flex-start;justify-content:flex-start;gap:12px;padding:11px 0;border-top:1px solid var(--line)}
+.task:focus-within:not(:has(:focus-visible)){outline:none}
+.task:has(:checked) strong{text-decoration:line-through;color:var(--sub)}
 .preview{width:100%;max-height:58vh;display:block;object-fit:contain;border-radius:13px}
 @media (hover:hover){
   button.primary:enabled:hover{filter:brightness(1.12)}
   .outline:hover,.show:hover,.quiet:hover{border-color:#67e8f947;background:#67e8f90c}
+}
+/* Similar photos side by side and whole, large enough to compare. */
+.similar article{display:grid;grid-template-columns:1fr 1fr;column-gap:16px}
+.similar .heading{grid-column:1/-1}
+.similar .item{align-items:flex-start;padding:14px 0 6px}
+.similar .show{flex-direction:column;align-items:stretch;gap:10px}
+.similar .thumb{width:100%;height:auto;aspect-ratio:1;font-size:14px}
+.similar canvas{object-fit:contain}
+@media(min-width:1180px){
+  header,main{max-width:1160px}
+  #list:not(:empty){display:grid;grid-template-columns:1fr 1fr;align-items:start;gap:0 18px}
+  #list .empty{grid-column:1/-1}
+  article{margin-bottom:18px}
 }
 @media(max-width:720px){
   header{min-height:76px}
@@ -145,7 +168,7 @@ pre{font:inherit;font-size:15px;padding:16px;border-radius:14px;background:#101e
   .brand{font-size:20px;gap:6px}
   .brand img{height:35px;width:35px}
   .right{gap:11px}
-  .wide{display:none}
+  #help .wide{display:none}
   #help{padding:5px;width:44px;min-height:44px;border:none;background:none}
   #offline{font-size:12px}
   .hero{padding:12px 1px 6px;margin-bottom:18px}
@@ -186,6 +209,7 @@ pre{font:inherit;font-size:15px;padding:16px;border-radius:14px;background:#101e
   footer p{font-size:13px}
 }
 @media(max-width:370px){
+  .wide{display:none}
   body{padding-inline:11px}
   .hero{padding:6px 1px}
   .right{gap:3px}

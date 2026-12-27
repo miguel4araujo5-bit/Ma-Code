@@ -5,9 +5,11 @@ const extensions = {
   audio: /^(wav|aiff?|alac|flac|m4[ab]|mp3|aac|ogg|opus|wma|caf|amr|mid|midi|aifc)$/i
 }
 
-export function mediaType(file) {
-  const path = file.webkitRelativePath || file.name
-  if (!file.size || /(^|\/)(\.|[^/]+\.(photoslibrary|photolibrary|app|bundle)\/)/i.test(path)) return
+// Hidden items and packages, including the library of the Photos application.
+export const isClosed = path => /(^|\/)(\.|[^/]+\.(photoslibrary|photolibrary|app|bundle)\/)/i.test(path)
+
+export function mediaType(file, path = file.webkitRelativePath || file.name) {
+  if (!file.size || isClosed(path)) return
   const ext = file.name.split('.').pop()
   if (/^svgz?$/i.test(ext) || file.type === 'image/svg+xml') return
   for (const [type, pattern] of Object.entries(extensions)) {
@@ -21,8 +23,10 @@ function append(map, key, value) {
   map.get(key).push(value)
 }
 
+const hex = buffer => Array.from(new Uint8Array(buffer), n => n.toString(16).padStart(2, '0')).join('')
 const pause = () => new Promise(resolve => setTimeout(resolve, 0))
-const newest = (a, b) => b.file.lastModified - a.file.lastModified || a.id - b.id
+// Zero denotes an unknown date. A temporary iOS copy must not win by its import time.
+const newest = (a, b) => (b.date ?? b.file.lastModified) - (a.date ?? a.file.lastModified)
 export const repeatedBytes = group => group[0].file.size * (group.length - 1)
 
 export function markCopies(groups, keep) {
@@ -36,7 +40,9 @@ export function markCopies(groups, keep) {
 
 // Refine equal-size groups using corresponding slices. Never read a whole video
 // into memory. Each surviving pair matched every slice, including the last byte.
-async function exactGroups(items, signal, report, unreadable) {
+// `prints` receives a fingerprint of the whole content for each group. The saved
+// review list relies on it: other slice sizes would give other fingerprints.
+async function exactGroups(items, signal, report, unreadable, prints) {
   const bySize = new Map()
   for (const item of items) append(bySize, item.file.size, item)
   let total = 0, done = 0
@@ -49,7 +55,7 @@ async function exactGroups(items, signal, report, unreadable) {
   }
   report('exact', 0, total)
   while (work.length) {
-    const { group, start, size } = work.pop()
+    const { group, start, size, print } = work.pop()
     const end = Math.min(size, start + (start === 0 ? 65536 : 2 * 1024 * 1024))
     const matches = new Map()
     for (const item of group) {
@@ -58,7 +64,7 @@ async function exactGroups(items, signal, report, unreadable) {
         const bytes = await item.file.slice(start, end).arrayBuffer()
         if (bytes.byteLength !== end - start) throw new Error('Leitura incompleta')
         const hash = await crypto.subtle.digest('SHA-256', bytes)
-        append(matches, new Uint8Array(hash).join('.'), item)
+        append(matches, hex(hash), item)
       } catch {
         unreadable.add(item.id)
         done += size - end
@@ -66,10 +72,13 @@ async function exactGroups(items, signal, report, unreadable) {
       done += end - start
       report('exact', done, total)
     }
-    for (const group of matches.values()) {
-      if (group.length < 2) done += size - end
-      else if (end === size) result.push(group.sort(newest))
-      else work.push({ group, start: end, size })
+    for (const [hash, group] of matches) {
+      if (group.length < 2) { done += size - end; continue }
+      const whole = start ? hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(print + hash))) : hash
+      if (end === size) {
+        result.push(group.sort(newest))
+        prints.set(group, whole)
+      } else work.push({ group, start: end, size, print: whole })
     }
   }
   return result.sort((a, b) => repeatedBytes(b) - repeatedBytes(a))
@@ -152,8 +161,8 @@ export async function readSignature(file) {
 
 export async function compare(items, { visual, signal, report = () => {}, describe = readSignature }) {
   if (!globalThis.crypto?.subtle) throw new Error('Comparação indisponível')
-  const unreadable = new Set(), noPreview = new Set()
-  const exact = await exactGroups(items, signal, report, unreadable)
+  const unreadable = new Set(), noPreview = new Set(), prints = new Map()
+  const exact = await exactGroups(items, signal, report, unreadable, prints)
   const similar = []
   if (visual) {
     // Compare one representative per exact group. Keep the best earlier match
@@ -185,5 +194,5 @@ export async function compare(items, { visual, signal, report = () => {}, descri
     }
   }
   signal.throwIfAborted()
-  return { exact, similar, unreadable, noPreview, visual }
+  return { exact, similar, unreadable, noPreview, visual, prints }
 }

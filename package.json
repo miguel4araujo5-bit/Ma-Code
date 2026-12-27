@@ -7,10 +7,12 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "postbuild": "node scripts/generate-route-html.mjs && node scripts/verify-production.mjs",
-    "test": "npm run test:conquistador && npm run test:ma-professor && npm run test:ma-quadro",
+    "test": "npm run test:conquistador && npm run test:ma-professor && npm run test:ma-quadro && npm run test:ma-media",
     "test:conquistador": "node --test tests/conquistador/phase1a.test.mjs",
     "test:ma-professor": "node --test tests/ma-professor/*.test.mjs",
     "test:ma-quadro": "node --test tests/ma-quadro/*.test.mjs",
+    "test:ma-media": "node --test tests/ma-media/*.test.mjs",
+    "ma-media:versao": "node scripts/ma-media-version.mjs",
     "preview": "vite preview"
   },
   "dependencies": {

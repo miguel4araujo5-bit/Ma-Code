@@ -1,9 +1,11 @@
-// This service worker never receives File objects or scan data. Bump the
-// cache name on every shell change. Do not touch other MA-CODE caches.
+// This service worker never receives File objects or scan data. The version
+// follows the shell files: `npm run ma-media:versao` updates it and a test
+// checks it. Do not touch other MA-CODE caches.
 const prefix = 'ma-media-shell-'
-const cacheName = prefix + '2'
+const version = '6bda292f94db'
+const cacheName = prefix + version
 const root = '/ma-media/'
-const assets = ['', 'app.js', 'scan.js', 'style.css', 'mark.svg', 'scene.svg',
+const assets = ['', 'app.js', 'scan.js', 'picks.js', 'list.js', 'style.css', 'mark.svg', 'scene.svg',
   'app.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'].map(name => root + name)
 
 self.addEventListener('install', event => {

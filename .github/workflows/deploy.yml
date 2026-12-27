@@ -123,6 +123,8 @@ jobs:
           echo "professor=$professor" >> "$GITHUB_OUTPUT"
           echo "quadro=$quadro" >> "$GITHUB_OUTPUT"
           echo "conquistador=$conquistador" >> "$GITHUB_OUTPUT"
+          # MA Media and shared files already run the complete suite, including Chromium.
+          echo "media=$all" >> "$GITHUB_OUTPUT"
           echo "any=$any" >> "$GITHUB_OUTPUT"
 
       - name: Setup Node.js
@@ -154,6 +156,12 @@ jobs:
         run: |
           npm install --no-save --package-lock=false playwright@1.55.0
           npx playwright install --with-deps chromium
+
+      - name: Test MA Media offline and review flows
+        if: steps.scope.outputs.media == 'true'
+        run: |
+          npm run test:ma-media
+          node tests/ma-media/browser.e2e.mjs
 
       - name: Run MA-Professor browser critical paths
         if: steps.scope.outputs.professor == 'true'
