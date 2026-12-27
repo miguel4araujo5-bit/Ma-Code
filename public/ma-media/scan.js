@@ -24,6 +24,23 @@ function append(map, key, value) {
 }
 
 const hex = buffer => Array.from(new Uint8Array(buffer), n => n.toString(16).padStart(2, '0')).join('')
+const nextBlock = (start, size) => Math.min(size, start + (start === 0 ? 65536 : 2 * 1024 * 1024))
+const combine = async (previous, hash) => previous ?
+  hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(previous + hash))) : hash
+
+// The desktop reader verifies this same fingerprint against its own catalog.
+export async function fingerprint(file, signal) {
+  let print
+  for (let start = 0; start < file.size;) {
+    signal.throwIfAborted()
+    const end = nextBlock(start, file.size)
+    const bytes = await file.slice(start, end).arrayBuffer()
+    if (bytes.byteLength !== end - start) throw new Error('Leitura incompleta')
+    print = await combine(print, hex(await crypto.subtle.digest('SHA-256', bytes)))
+    start = end
+  }
+  return print
+}
 const pause = () => new Promise(resolve => setTimeout(resolve, 0))
 // Zero denotes an unknown date. A temporary iOS copy must not win by its import time.
 const newest = (a, b) => (b.date ?? b.file.lastModified) - (a.date ?? a.file.lastModified)
@@ -56,7 +73,7 @@ async function exactGroups(items, signal, report, unreadable, prints) {
   report('exact', 0, total)
   while (work.length) {
     const { group, start, size, print } = work.pop()
-    const end = Math.min(size, start + (start === 0 ? 65536 : 2 * 1024 * 1024))
+    const end = nextBlock(start, size)
     const matches = new Map()
     for (const item of group) {
       signal.throwIfAborted()
@@ -74,7 +91,7 @@ async function exactGroups(items, signal, report, unreadable, prints) {
     }
     for (const [hash, group] of matches) {
       if (group.length < 2) { done += size - end; continue }
-      const whole = start ? hex(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(print + hash))) : hash
+      const whole = await combine(print, hash)
       if (end === size) {
         result.push(group.sort(newest))
         prints.set(group, whole)

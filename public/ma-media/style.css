@@ -48,6 +48,10 @@ h3{font-size:18px;line-height:1.35;letter-spacing:-.02em}
 .sources button{flex:auto;min-height:58px}
 #photos{flex-grow:1.35}
 #manage{margin-top:12px;width:100%;color:#cffafe;border-color:#67e8f940}
+#macNote{border-left:3px solid #67e8f9;padding:8px 13px;margin-top:16px;color:#bae6fd;background:#67e8f908}
+#review:has(#toMac:not([hidden])){flex-wrap:wrap}
+#review:has(#toMac:not([hidden])) #reviewButton{background:none;border:1px solid var(--line);color:#cffafe;box-shadow:none;margin-left:auto}
+button.danger[aria-pressed=true]{background:#71243a;color:#fff}
 button.danger{color:#ffb4b4;background:#fb718511;border-color:#fb718566}
 #choices .danger{background:#9f243e;color:#fff}
 .decision{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:8px 0 14px}

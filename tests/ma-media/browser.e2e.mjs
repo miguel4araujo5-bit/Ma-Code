@@ -600,6 +600,59 @@ try {
     console.log('MA Media explicit removal of similar and exact photos in an isolated directory OK')
   }
 
+  // Safari on macOS has no writable directory handles. Export only the current
+  // choices. UI and downloaded data must distinguish two files with one name.
+  {
+    const context=await browser.newContext({locale:'pt-PT',userAgent:'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/18.4 Safari/605.1.15'})
+    await context.addInitScript(()=>{Object.defineProperty(window,'showDirectoryPicker',{value:undefined})})
+    const page=await context.newPage(), errors=[]
+    page.setDefaultTimeout(9000)
+    page.on('pageerror',e=>errors.push(e.message))
+    await page.goto(base+'/ma-media/')
+    await page.locator('#macNote').waitFor()
+    await page.evaluate(async()=>{
+      const canvas=document.createElement('canvas'), ctx=canvas.getContext('2d')
+      canvas.width=canvas.height=100
+      const data=new DataTransfer()
+      for(const i of [6,7,8]) {
+        ctx.fillStyle='#274432';ctx.fillRect(0,0,100,100)
+        ctx.fillStyle=i===8?'#eed69a':'#eed699';ctx.fillRect(0,0,70,100)
+        const blob=await new Promise(resolve=>canvas.toBlob(resolve))
+        const file=new File([blob],'reo-home.PNG',{type:'image/png',lastModified:i*1000})
+        Object.defineProperty(file,'webkitRelativePath',{value:'Downloads/Ma-Code-main-'+i+'/public/projetos/'+file.name})
+        data.items.add(file)
+      }
+      const input=document.getElementById('folderInput')
+      input.files=data.files
+      input.dispatchEvent(new Event('change'))
+    })
+    await page.click('#start')
+    await page.getByText('Marcar todas as cópias').click()
+    assert.equal(await page.locator('#marked').innerText(),'1 ficheiro para o Lixo')
+    await page.click('[data-tab=similar]')
+    const choose=page.locator('.similar .item',{hasText:'Ma-Code-main-8/'}).locator('.danger')
+    await choose.click()
+    assert.equal(await page.locator('#marked').innerText(),'2 ficheiros para o Lixo')
+    await page.click('#toMac')
+    await page.getByRole('button',{name:'Cancelar'}).click()
+    await page.click('#toMac')
+    const [download]=await Promise.all([page.waitForEvent('download'),page.getByText('Guardar seleção para o Mac').click()])
+    assert.equal(download.suggestedFilename(),'MA-Media.mamedia')
+    const doc=JSON.parse(readFileSync(await download.path(),'utf8'))
+    assert.equal(doc.format,'ma-media-1')
+    assert.deepEqual(doc.pairs.map(p=>p.kind),['exact','similar'])
+    const [same,close]=doc.pairs
+    assert.equal(same.a.path,'Downloads/Ma-Code-main-7/public/projetos/reo-home.PNG')
+    assert.equal(same.b.path,'Downloads/Ma-Code-main-6/public/projetos/reo-home.PNG')
+    assert.equal(same.a.hash,same.b.hash)
+    assert.equal(close.a.hash,same.a.hash)
+    assert.notEqual(close.b.hash,close.a.hash)
+    assert.deepEqual(Object.keys(close.b).sort(),['hash','path','size'])
+    assert.deepEqual(errors,[])
+    await context.close()
+    console.log('MA Media macOS Safari selection, two paths, explicit similar choice and local export OK')
+  }
+
   // Someone who already opened the application gets the next version.
   {
     const context = await browser.newContext({ locale:'pt-PT' })

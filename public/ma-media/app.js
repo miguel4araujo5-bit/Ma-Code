@@ -1,4 +1,4 @@
-import { compare, decodePhoto, repeatedBytes } from './scan.js'
+import { compare, decodePhoto, repeatedBytes, fingerprint } from './scan.js'
 import { checkEdits, chooseKeepers, inLibrary, linkConfirmed, partners, placeOf, readFolder, readPick, repeated, safeCopies } from './picks.js'
 import { load, merge, pending, storageKey, store, toText } from './list.js'
 import { readDirectory, removeOne } from './manage.js'
@@ -39,6 +39,10 @@ for (const el of document.querySelectorAll('[data-icon]')) {
 }
 
 const isPhone = /iPhone|iPod|iPad/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+const macReader = !isPhone && /Macintosh|MacIntel/.test(navigator.userAgent + navigator.platform) &&
+  typeof window.showDirectoryPicker !== 'function'
+const similarMarks = new Map()
+$('macNote').hidden = !macReader
 const fmt = new Intl.NumberFormat('pt-PT', { maximumFractionDigits: 1 })
 const dates = new Intl.DateTimeFormat('pt-PT', { dateStyle: 'short', timeStyle: 'short' })
 function size(n) {
@@ -104,6 +108,7 @@ function help() {
     text('A aplicação fica disponível offline. A seleção e as pré-visualizações ficam apenas nesta sessão. A análise é local e o MA-CODE não recebe os teus ficheiros. O sistema pode precisar de internet para abrir um ficheiro do iCloud.'),
     text('Em «Rever lista», podes guardar a lista neste navegador ou exportá-la em .txt. A gravação local é opcional. Desativa-a para retirar a lista do armazenamento sem perder a revisão atual.'),
     title('Apagar uma foto'),
+    ...(macReader ? [text('No Safari, marca as cópias e escolhe «Continuar no Mac». Na aplicação para Mac podes também abrir as pastas diretamente e confirmar o envio para o Lixo.')] : []),
     text('No iPhone, a eliminação é feita em Fotografias ou por um atalho que configures. No computador, usa “Abrir pasta com opção de apagar” num navegador compatível. A eliminação pode ser definitiva. Marcar para revisão nunca apaga ficheiros.'),
     text('Antes de remover uma cópia, verifica se consegues abrir o exemplar a manter. Inclui os vídeos e os ficheiros de edição na seleção para ajudar a identificar conjuntos. Não é possível detetar um acompanhante que o sistema não entregou.')
   ])
@@ -257,6 +262,7 @@ function select() {
       isPhone ? '' : (supportsFolders ? 'A seleção de uma pasta inclui as subpastas. ' : '') + 'Também podes arrastar pastas e ficheiros para aqui.'
   }
   results = null
+  similarMarks.clear()
   for (const name of ['list','actions','pages','batches','types']) $(name).replaceChildren()
   $('search').value = ''
   $('kind').value = 'all'
@@ -543,6 +549,7 @@ $('start').onclick = async () => {
   try {
     const data = await compare(items, { signal: controller.signal, visual: !$('visual').disabled && $('visual').checked, report })
     await checkEdits(data.exact, controller.signal)
+    similarMarks.clear()
     results = data
     carryMarks()
     showResults()
@@ -628,10 +635,15 @@ $('remember').onchange = () => {
 }
 function refreshList() {
   const left = pending(list)
-  $('review').hidden = (!list.length && !saveError) || !$('progress').hidden
-  $('marked').textContent = left ? count(left) + ' para rever' : list.length ? 'Lista toda tratada' : 'Lista vazia'
+  const transfer = macReader && results && !$('results').hidden ? macChoices().length : 0
+  $('toMac').hidden = !transfer
+  $('reviewButton').hidden = !list.length && !saveError
+  $('review').hidden = (!transfer && !list.length && !saveError) || !$('progress').hidden
+  $('marked').textContent = transfer ? count(transfer) + ' para o Lixo' :
+    left ? count(left) + ' para rever' : list.length ? 'Lista toda tratada' : 'Lista vazia'
   $('listNote').className = saveError ? 'warn' : ''
-  $('listNote').textContent = saveError || (remember ? 'Guardada neste dispositivo' : 'Só nesta sessão')
+  $('listNote').textContent = saveError || (transfer ? 'Confirmação na aplicação para Mac' :
+    remember ? 'Guardada neste dispositivo' : 'Só nesta sessão')
   $('remember').checked = remember
   $('saveError').textContent = saveError
   $('saveError').hidden = !saveError
@@ -788,14 +800,100 @@ function exactControl(group, item, line) {
       save()
       if (plan.linked.has(item.id)) draw()
     }
-    label.append(input, plan.linked.has(item.id) ? 'Rever par' : 'Rever')
+    label.append(input, plan.linked.has(item.id) ? 'Rever par' : macReader && !item.pair ? 'Para o Lixo' : 'Rever')
     controls.append(label)
-    if (item.kind === 'photo') controls.append(removeButton(item, keeperOf(group), group))
+    if (item.kind === 'photo' && !macReader) controls.append(removeButton(item, keeperOf(group), group))
   }
   line.append(controls)
 }
 
+// Only choices made on files still open in this scan are eligible. The saved
+// text review is never a source of filesystem authority or deletion choices.
+function macChoices() {
+  const pairs = []
+  for (const group of results.exact) {
+    const a = keeperOf(group)
+    if (treated.has(a.id)) continue
+    for (const b of group) if (b !== a && marked.has(b.id) && plan.safe.has(b.id) &&
+      !treated.has(b.id) && !b.pair && !b.uncertain) {
+      pairs.push({a,b,kind:'exact',hash:results.prints.get(group)})
+    }
+  }
+  const targets = new Set(pairs.map(p => p.b))
+  for (const [b,a] of similarMarks) {
+    if (!targets.has(a) && !treated.has(a.id) && !treated.has(b.id)) pairs.push({a,b,kind:'similar'})
+  }
+  return pairs
+}
+function macChoiceButton(item, kept) {
+  const active = similarMarks.get(item) === kept
+  const control = button(active ? 'Desmarcar' : 'Marcar para o Lixo', () => {
+    if (active) similarMarks.delete(item)
+    else {
+      if (item.pair || item.uncertain || treated.has(item.id) || treated.has(kept.id) ||
+          marked.has(kept.id) || results.exact.some(g => g.includes(item)) ||
+          similarMarks.has(kept) || [...similarMarks.values()].includes(item)) {
+        modal('Mantém esta foto', [make('p', '', 'Verifica as cópias idênticas, os ficheiros associados e as escolhas anteriores. Esta foto não pode ser marcada neste par.')])
+        return
+      }
+      similarMarks.set(item, kept)
+    }
+    if (dialog.open) dialog.close()
+    draw()
+    refreshList()
+  }, 'danger')
+  control.setAttribute('aria-pressed', String(active))
+  control.setAttribute('aria-label', control.textContent + ' · ' + labelOf(item))
+  return control
+}
+$('toMac').onclick = () => {
+  const choices = macChoices()
+  if (!choices.length || controller) return
+  const similar = choices.filter(p => p.kind === 'similar').length
+  const savePlan = button('Guardar seleção para o Mac', async () => {
+    if (controller) return
+    const task = new AbortController()
+    controller = task
+    savePlan.disabled = true
+    const cache = new Map()
+    async function describeFile(x, digest) {
+      if (!cache.has(x)) cache.set(x, {
+        path:x.path, size:x.file.size, hash:digest || await fingerprint(x.file,task.signal)
+      })
+      return cache.get(x)
+    }
+    const cancel = () => task.abort()
+    dialog.addEventListener('close', cancel, {once:true})
+    try {
+      const pairs = []
+      for (const {a,b,kind,hash} of choices) {
+        task.signal.throwIfAborted()
+        savePlan.textContent = 'A preparar ' + (pairs.length+1) + ' de ' + choices.length
+        pairs.push({kind,a:await describeFile(a,hash),b:await describeFile(b,hash)})
+      }
+      task.signal.throwIfAborted()
+      if (!dialog.open) return
+      const file = new File([JSON.stringify({format:'ma-media-1',pairs})], 'MA-Media.mamedia', {type:'application/octet-stream'})
+      download(file)
+      modal('Abrir na aplicação para Mac', [
+        make('p', '', 'No MA Media para Mac, clica em «Abrir seleção do Safari», escolhe MA-Media.mamedia e indica a pasta de origem. Confere as escolhas antes de confirmar o Lixo.')
+      ], [button('Fechar', () => dialog.close(), 'primary')])
+    } catch {
+      if (dialog.open) modal('Seleção por guardar', [make('p', '', 'Não foi possível confirmar todos os ficheiros. As marcações continuam aqui.')])
+    } finally {
+      dialog.removeEventListener('close',cancel)
+      controller = null
+    }
+  }, 'primary')
+  modal('Continuar no Mac', [
+    make('p', '', count(choices.length) + ' para rever na aplicação MA Media para Mac. ' +
+      (similar ? 'Inclui ' + count(similar) + ' de pares semelhantes, escolhidos por ti.' : 'Só inclui cópias idênticas.')),
+    make('p', '', 'O Safari guarda um ficheiro local com os caminhos relativos, tamanhos e assinaturas. Não leva fotos nem apaga nada. Usa-o em «Abrir seleção do Safari» na aplicação privada para Mac.')
+  ], [button('Cancelar', () => dialog.close()),savePlan])
+}
+
 function removeButton(item, kept, group) {
+  if (macReader && !group) return macChoiceButton(item, kept)
   const phone = isPhone && item.photos
   const direct = Boolean(item.access && kept.access)
   const label = phone ? 'Apagar no iPhone…' : direct ? 'Apagar…' : isPhone ? 'Apagar em Ficheiros…' : 'Como apagar'
@@ -932,10 +1030,15 @@ function draw() {
     $('actions').append(make('p', 'hint', left && [...safe].every(id => marked.has(id)) ?
       count(left) + (left === 1 ? ' ficou por marcar porque faz' : ' ficaram por marcar porque fazem') +
         ' parte de um conjunto (Live Photo, RAW ou edição). Confere os ficheiros associados.' :
+      macReader ? 'Mantém uma cópia por grupo. Os conjuntos associados ficam de fora do Lixo.' :
       'Escolhe uma cópia para manter em cada grupo. Marca as restantes para rever.'),
       button('Marcar todas as cópias', () => {
         // The file to keep may have changed since this was drawn.
-        for (const id of plan.safe) marked.add(id)
+        if (macReader) {
+          for (const group of results.exact) for (const item of group) {
+            if (plan.safe.has(item.id) && !item.pair && !item.uncertain && !treated.has(item.id)) marked.add(item.id)
+          }
+        } else for (const id of plan.safe) marked.add(id)
         save()
         draw()
       }))
@@ -990,8 +1093,10 @@ function shareList() {
   navigator.share({ files: [listFile()] }).catch(error => { if (error.name !== 'AbortError') saveFile() })
 }
 function saveFile() {
+  download(listFile())
+}
+function download(file) {
   const link = document.createElement('a')
-  const file = listFile()
   const url = URL.createObjectURL(file)
   link.href = url
   link.download = file.name
@@ -1047,7 +1152,7 @@ $('reviewButton').onclick = () => {
     if (index < list.length) box.append(more)
   }
   addGroups()
-  modal('', [make('p', '', 'Assinala aqui o que já verificaste. A lista não apaga ficheiros. Para apagar, usa o botão junto à foto nos resultados.'), box], [
+  modal('', [make('p', '', macReader ? 'A lista guardada serve para consulta. Para mover as marcações desta análise para o Lixo, fecha a lista e escolhe «Continuar no Mac».' : 'Assinala aqui o que já verificaste. A lista não apaga ficheiros. Para apagar, usa o botão junto à foto nos resultados.'), box], [
     button('Apagar lista', forgetList),
     ...navigator.canShare?.({ files: [listFile()] }) ? [button('Partilhar', shareList)] : [],
     button('Guardar lista (.txt)', saveFile, 'primary')
