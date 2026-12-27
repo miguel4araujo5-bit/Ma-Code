@@ -66,6 +66,7 @@ function size(n) {
   return fmt.format(n) + ' ' + ['B','kB','MB','GB','TB'][u]
 }
 const count = n => n === 1 ? '1 ficheiro' : fmt.format(n) + ' ficheiros'
+const copies = n => n === 1 ? '1 cópia' : fmt.format(n) + ' cópias'
 const date = item => item.date ? dates.format(item.date) : 'Sem data'
 const labelOf = item => item.name + ' · ' + placeOf(item)
 const batches = new Map()
@@ -433,6 +434,7 @@ for (const [trigger, id, name] of [
 // the file in place of the application.
 const target = $('selection')
 $('manage').hidden = isPhone || typeof window.showDirectoryPicker !== 'function'
+if (!$('manage').hidden) $('photos').className = 'outline'
 $('manage').onclick = async () => {
   if (controller) return
   let result
@@ -657,6 +659,9 @@ function refreshList() {
   const transfer = reviewing && macChoices().length
   $('macExport').hidden = !transfer
   if (!transfer) $('macExport').open = false
+  const ready = deletable().length
+  $('deleteMarked').hidden = !ready
+  $('deleteMarked').textContent = 'Apagar ' + copies(ready) + '…'
   $('reviewButton').hidden = !left && !list.length && !saveError
   $('review').hidden = (!left && !list.length && !saveError) || !$('progress').hidden || (macReader && !$('macStart').hidden)
   $('marked').textContent = left ? count(left) + ' para rever' : list.length ? 'Lista toda tratada' : 'Lista vazia'
@@ -913,7 +918,7 @@ function removeButton(item, kept, group) {
   if (macReader && !group) return macChoiceButton(item, kept)
   const phone = isPhone && item.photos
   const direct = Boolean(item.access && kept.access)
-  const label = phone ? 'Apagar no iPhone…' : direct ? 'Apagar…' : isPhone ? 'Apagar em Ficheiros…' : 'Como apagar'
+  const label = direct ? 'Apagar…' : 'Como apagar'
   const control = button(label, () => {
     if (previewURL) {
       wantedPreview = null
@@ -942,6 +947,7 @@ function removeButton(item, kept, group) {
     if (!group) content.unshift(message('São fotos diferentes. Podes perder uma imagem única. Confere ambas antes de decidir.'))
     if (phone) {
       content.push(message('O Safari não pode apagar da Fototeca. Abre a app Fotografias, confirma a imagem e o nome em ⓘ e toca no Lixo. Se tiveres dúvidas, cancela.'))
+      if (group) content.push(message('Para apagar todas as repetidas de uma vez, usa o álbum Duplicados, em Coleções.'))
       const setup = make('details'), steps = make('ol')
       for (const step of [
         'Na app Atalhos, cria um atalho chamado “MA Media Rever”.',
@@ -949,20 +955,21 @@ function removeButton(item, kept, group) {
         'Adiciona “Selecionar da lista” com seleção múltipla desligada e depois “Vista rápida”.',
         'Adiciona “Mostrar aviso” com a opção de cancelar. Por fim, em “Apagar fotografias”, usa apenas o elemento selecionado na lista.'
       ]) steps.append(make('li', '', step))
-      setup.append(make('summary', '', 'Configurar o atalho uma vez'), steps)
-      content.push(setup, message('Se já criaste “MA Media Rever”, podes executar o atalho com o nome sem extensão. Escolhe uma foto e confirma no iPhone. O resultado não é comunicado a esta página.'))
+      setup.append(make('summary', '', 'Usar um atalho (opcional)'), steps,
+        message('Se já criaste “MA Media Rever”, podes executar o atalho com o nome sem extensão. Escolhe uma foto e confirma no iPhone. O resultado não é comunicado a esta página.'))
+      content.push(setup)
       const stem = item.name.replace(/\.[^.]+$/, '')
       const actions = [cancel]
       if (stem.trim() && navigator.clipboard?.writeText) {
         const copy = button('Copiar nome', async () => {
           try { await navigator.clipboard.writeText(stem); copy.textContent = 'Nome copiado' }
           catch { copy.textContent = 'Mantém o dedo sobre o nome para copiar' }
-        })
+        }, 'primary')
         actions.push(copy)
       }
-      if (stem.trim()) actions.push(button('Executar atalho', () => {
+      if (stem.trim()) setup.append(button('Executar atalho', () => {
         location.href = 'shortcuts://run-shortcut?name=MA%20Media%20Rever&input=text&text=' + encodeURIComponent(stem)
-      }, 'primary'))
+      }))
       modal('Apagar no iPhone', content, actions)
       return
     }
@@ -973,7 +980,7 @@ function removeButton(item, kept, group) {
       return
     }
     content.push(message('A eliminação pode ser definitiva, sem passar pelo Lixo. Se a pasta estiver sincronizada, a alteração pode chegar aos outros dispositivos.'))
-    const confirm = button('Apagar este ficheiro', () => deleteFile(item, kept, group), 'danger')
+    const confirm = button('Apagar este ficheiro', () => deleteFiles([{ item, kept, group }]), 'danger')
     modal('Apagar um ficheiro?', content, [cancel, confirm])
     cancel.focus()
   }, 'danger')
@@ -981,45 +988,115 @@ function removeButton(item, kept, group) {
   return control
 }
 
-async function deleteFile(item, kept, group) {
-  if (controller || !dialog.open || !items.includes(item) || !items.includes(kept)) return
-  if (group && (keeperOf(group) !== kept || !plan.safe.has(item.id))) return
-  const digest = group && results.prints.get(group)
-  controller = new AbortController()
-  const signal = controller.signal
+const reasons = { permission: 'Sem permissão para apagar.', same: 'As duas seleções apontam para o mesmo ficheiro.',
+  protected: 'Foi encontrado um ficheiro associado.', AbortError: 'Operação cancelada.' }
+const reason = error => reasons[error.name] || reasons[error.message] || 'Não foi possível confirmar os ficheiros. Volta a analisar a pasta.'
+
+// Marked copies in folders opened with permission, each with the file that stays.
+function deletable() {
+  if (!results || $('results').hidden) return []
+  const jobs = []
+  for (const group of results.exact) {
+    const kept = keeperOf(group)
+    if (!kept.access || treated.has(kept.id) || marked.has(kept.id)) continue
+    for (const item of group) if (item !== kept && item.access && marked.has(item.id) && plan.safe.has(item.id) &&
+      !item.pair && !item.uncertain && !treated.has(item.id)) jobs.push({ item, kept, group })
+  }
+  return jobs
+}
+$('deleteMarked').onclick = () => {
+  const jobs = deletable()
+  if (!jobs.length || controller) return
+  const text = (value, cls = '') => make('p', cls, value), left = marked.size - jobs.length
+  const cancel = button('Cancelar', () => dialog.close())
+  const all = make('details'), names = make('ol')
+  names.id = 'names'
+  for (const { item } of jobs.slice(0, 500)) names.append(make('li', '', labelOf(item)))
+  if (jobs.length > 500) names.append(make('li', '', 'e mais ' + fmt.format(jobs.length - 500)))
+  all.append(make('summary', '', 'Ver o que vai ser apagado'), names)
+  modal('Apagar ' + copies(jobs.length) + '?', [
+    text('Libertas ' + size(jobs.reduce((n, { item }) => n + item.file.size, 0)) + '. De cada grupo fica o exemplar que tens em “Manter”.'),
+    text('Antes de cada eliminação, a aplicação confirma que a cópia e esse exemplar ainda são iguais. Se algo mudou, não apaga.'),
+    text('A eliminação é definitiva e não passa pelo Lixo. Se a pasta estiver sincronizada, a alteração chega aos outros dispositivos.', 'warn'),
+    ...left > 0 ? [text(count(left) + (left === 1 ? ' marcado fica na lista, porque faz parte de um conjunto ou foi aberto só para leitura.' :
+      ' marcados ficam na lista, porque fazem parte de um conjunto ou foram abertos só para leitura.'))] : [],
+    all
+  ], [cancel, button('Apagar ' + copies(jobs.length), () => deleteFiles(jobs), 'danger')])
+  cancel.focus()
+}
+
+// Every copy is checked against the file that stays right before it goes.
+async function deleteFiles(jobs) {
+  if (controller || !dialog.open || !jobs.length) return
+  const present = new Set(items)
+  if (!jobs.every(({ item, kept, group }) => present.has(item) && present.has(kept) &&
+    (!group || (keeperOf(group) === kept && plan.safe.has(item.id))))) return
+  const several = jobs.length > 1, prints = results.prints
+  const gone = [], failed = [], refused = new Set()
+  const task = controller = new AbortController()
   dialog.close()
   screen('progress')
-  $('phase').textContent = 'A confirmar os dois ficheiros'
+  $('phase').textContent = several ? 'A apagar' : 'A confirmar os dois ficheiros'
   $('meter').removeAttribute('value')
   $('progressText').textContent = ''
   try {
-    await removeOne(item, kept, signal, digest)
-  } catch (error) {
+    if (several) {
+      keepAwake(true)
+      // Ask for every opened folder at once, while the click still counts.
+      const folders = new Map(jobs.map(({ item }) => [item.batch, item.access.parent]))
+      await Promise.all([...folders.values()].map(folder => folder.requestPermission({ mode: 'readwrite' }).catch(() => {})))
+    }
+    for (const job of jobs) {
+      if (task.signal.aborted) break
+      if (several) {
+        const done = gone.length + failed.length
+        $('meter').value = Math.floor(done / jobs.length * 100)
+        $('progressText').textContent = fmt.format(done + 1) + ' de ' + fmt.format(jobs.length)
+      }
+      try {
+        if (refused.has(job.item.batch)) throw new Error('permission')
+        await removeOne(job.item, job.kept, task.signal, job.group && prints.get(job.group))
+        gone.push(job)
+      } catch (error) {
+        if (task.signal.aborted && several) break
+        if (error.message === 'permission') refused.add(job.item.batch)
+        failed.push({ ...job, error })
+      }
+    }
+  } finally { controller = null; keepAwake(false) }
+  if (!gone.length) {
     screen('results')
-    const why = { permission: 'Sem permissão para apagar.', same: 'As duas seleções apontam para o mesmo ficheiro.',
-      protected: 'Foi encontrado um ficheiro associado.', AbortError: 'Operação cancelada.' }
-    modal('Não foi possível apagar', [make('p', '', why[error.name] || why[error.message] || 'Não foi possível confirmar os ficheiros. Volta a analisar a pasta.')])
+    if (failed.length) modal('Não foi possível apagar', [...new Set(failed.map(({ error }) => reason(error)))].map(value => make('p', '', value)))
     return
-  } finally { controller = null }
-  selected.delete(item.id)
-  marked.delete(item.id)
-  for (const [key, batch] of batches) if (batch.includes(item)) {
-    if (batch.length === 1) batches.delete(key)
-    else batches.set(key, batch.filter(x => x !== item))
   }
-  if (digest) {
+  const out = new Set(gone.map(({ item }) => item))
+  for (const { id } of out) { selected.delete(id); marked.delete(id) }
+  for (const [key, batch] of batches) {
+    const rest = batch.filter(x => !out.has(x))
+    if (rest.length) batches.set(key, rest)
+    else batches.delete(key)
+  }
+  for (const { item, kept, group } of gone) {
+    if (!group) continue
     list = list.flatMap(g => {
-      if (g.id !== digest) return [g]
+      if (g.id !== prints.get(group)) return [g]
       if (g.session !== session || g.keep.id !== kept.id) return []
-      const copies = g.copies.filter(copy => copy.id !== item.id)
-      return copies.length ? [{ ...g, copies }] : []
+      const rest = g.copies.filter(copy => copy.id !== item.id)
+      return rest.length ? [{ ...g, copies: rest }] : []
     })
     keep.set(kept.id, kept.id)
-    persist()
   }
+  if (gone.some(({ group }) => group)) persist()
   select()
   if (items.length >= 2) await $('start').onclick()
-  modal('Ficheiro apagado', [make('p', 'info', labelOf(item))], [button('Continuar', () => dialog.close(), 'primary')])
+  const next = button('Continuar', () => dialog.close(), 'primary')
+  if (!several) return modal('Ficheiro apagado', [make('p', 'info', labelOf(gone[0].item))], [next])
+  const left = jobs.length - gone.length
+  modal(copies(gone.length) + (gone.length === 1 ? ' apagada' : ' apagadas'), [
+    make('p', '', 'Libertaste ' + size(gone.reduce((n, { item }) => n + item.file.size, 0)) + '.'),
+    ...left ? [make('p', 'warn', copies(left) + (left === 1 ? ' ficou' : ' ficaram') + ' por apagar.')] : [],
+    ...[...new Set(failed.map(({ error }) => reason(error)))].map(value => make('p', '', value))
+  ], [next])
 }
 
 function draw() {
@@ -1028,6 +1105,7 @@ function draw() {
   $('pages').replaceChildren()
   const exact = tab === 'exact'
   const all = tab === 'all'
+  $('phoneDelete').hidden = !(exact && results.exact.some(group => group.some(item => item.photos)))
   let rows
   if (all) {
     const q = $('search').value.trim().toLocaleLowerCase('pt-PT')
