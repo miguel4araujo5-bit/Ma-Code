@@ -16,9 +16,9 @@ test('the offline version follows the app files', () => {
 })
 
 test('Mac installer is present but not pre-cached', () => {
-  const file = 'ma-media-mac-0.6.8.zip'
+  const file = 'ma-media-mac-0.6.9.zip'
   assert.ok(!assets.includes(file))
   const pack = readFileSync(new URL('../../public/ma-media/' + file, import.meta.url))
   assert.equal(pack.subarray(0,4).toString('hex'), '504b0304')
-  assert.equal(createHash('sha256').update(pack).digest('hex'), 'a4d0d0a9074ce3c35442d20cbcada79eb24e719e025ac0e7621380a6e4a6e411')
+  assert.equal(createHash('sha256').update(pack).digest('hex'), '6ec49c9a865a16eecca48a34c9680a1a661a570b468acb8d3ec4a4f760313e18')
 })
