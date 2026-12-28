@@ -23,7 +23,7 @@ const server = createServer((req, res) => {
   requests.push(workerCheck ? 'worker script check' : req.method + ' ' + req.url)
   if (req.url === '/ma-media') { res.writeHead(307,{location:'/ma-media/'}); res.end(); return }
   const path = req.url === '/ma-media/' ? '/ma-media/index.html' : req.url
-  const isMacInstaller = path === '/ma-media/ma-media-mac-0.5.zip'
+  const isMacInstaller = path === '/ma-media/ma-media-mac-0.6.9.zip'
   if (req.method !== 'GET' || (!isMacInstaller && !/^\/ma-media(\/[-a-z0-9]+\.[a-z]+|-sw\.js)$/.test(path))) {
     res.writeHead(404); res.end(); return
   }
@@ -697,15 +697,16 @@ try {
     assert.equal(await page.locator('#readOnly').count(),0)
     assert.equal(await page.locator('#install').isVisible(),false)
     assert.equal(await page.locator('#openMac').getAttribute('href'),'macode-media://pastas')
-    assert.equal(await page.locator('#downloadMac').getAttribute('href'),'/ma-media/ma-media-mac-0.5.zip')
+    assert.equal(await page.locator('#downloadMac').innerText(),'Descarregar MA Media 0.6.9')
+    assert.equal(await page.locator('#downloadMac').getAttribute('href'),'/ma-media/ma-media-mac-0.6.9.zip')
     // Opening the already installed native app remains possible.
     await page.locator('#openMac').evaluate(a=>a.addEventListener('click',e=>e.preventDefault()))
     await page.click('#openMac')
     await page.locator('#macFallback').waitFor()
     // Download is a real ZIP; no scanner, export, or picker is initialized.
     const [download] = await Promise.all([page.waitForEvent('download'),page.click('#downloadMac')])
-    assert.equal(download.suggestedFilename(),'MA-Media-Mac-0.5.zip')
-    assert.deepEqual(readFileSync(await download.path()),read('/ma-media/ma-media-mac-0.5.zip'))
+    assert.equal(download.suggestedFilename(),'MA-Media-Mac-0.6.9.zip')
+    assert.deepEqual(readFileSync(await download.path()),read('/ma-media/ma-media-mac-0.6.9.zip'))
     await page.evaluate(()=>{
       const data=new DataTransfer()
       data.items.add(new File(['example'],'test.jpg',{type:'image/jpeg'}))
